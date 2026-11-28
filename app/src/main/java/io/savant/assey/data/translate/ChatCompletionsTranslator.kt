@@ -1,16 +1,22 @@
 package io.savant.assey.data.translate
 
-import com.google.gson.Gson
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import io.savant.assey.core.AppError
 import io.savant.assey.core.net.ApiClient
 import io.savant.assey.core.net.Auth
 import io.savant.assey.core.net.BackendProfile
 import io.savant.assey.core.net.Timeouts
+import io.savant.assey.core.net.asArrayOrNull
+import io.savant.assey.core.net.asObjectOrNull
+import io.savant.assey.core.net.asStringOrNull
+import io.savant.assey.core.net.parseJsonObject
 import io.savant.assey.domain.Translator
 import io.savant.assey.md.MarkdownTranslationEngine
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * OpenAI Chat Completions 兼容翻译器的公共实现。
@@ -33,10 +39,10 @@ abstract class ChatCompletionsTranslator(
 ) : Translator {
 
     /**
-     * 后端专有请求字段，用数据类 / Map 描述，由 Gson 序列化后按顶层 key 并入请求体。
+     * 后端专有请求字段：一个 JSON 对象，按顶层 key 并入请求体。
      * 例如 Index-Translate 的 chat_template_kwargs。
      */
-    protected open val extraBody: Any? = null
+    protected open val extraBody: JsonElement? = null
 
     protected open val temperature: Double = 0.0
     protected open val maxTokens: Int = 4096
@@ -72,47 +78,39 @@ abstract class ChatCompletionsTranslator(
         return text
     }
 
-    private fun buildBody(prompt: String): JsonObject {
-        val messages = JsonArray().apply {
-            add(JsonObject().apply {
-                addProperty("role", "user")
-                addProperty("content", prompt)
-            })
-        }
-        return JsonObject().apply {
-            addProperty("model", model)
-            addProperty("temperature", temperature)
-            // 保留 max_tokens，兼容 Index-Translate / vLLM 等端点
-            addProperty("max_tokens", maxTokens)
-            add("messages", messages)
-            // 专有字段按顶层 key 逐个并入；非对象形态直接跳过，避免打乱请求体结构
-            extraBody?.let { extra ->
-                val tree = GSON.toJsonTree(extra)
-                if (tree.isJsonObject) {
-                    tree.asJsonObject.entrySet().forEach { (key, value) -> add(key, value) }
-                }
+    private fun buildBody(prompt: String): JsonObject = buildJsonObject {
+        put("model", model)
+        put("temperature", temperature)
+        // 保留 max_tokens，兼容 Index-Translate / vLLM 等端点
+        put("max_tokens", maxTokens)
+        putJsonArray("messages") {
+            addJsonObject {
+                put("role", "user")
+                put("content", prompt)
             }
         }
+        // 专有字段按顶层 key 逐个并入；非对象形态直接跳过，避免打乱请求体结构
+        extraBody?.asObjectOrNull()?.forEach { (key, value) -> put(key, value) }
     }
 
     /** 取 `choices[0].message.content`；服务端把错误塞在 body 里时优先报那条。 */
     private fun extractContent(raw: String): String {
-        val root = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
+        val root = parseJsonObject(raw)
             ?: throw AppError.BackendError(
                 message = "翻译服务返回了无法解析的内容：${raw.take(120).replace("\n", " ")}"
             )
-        root.getAsJsonObject("error")?.let { error ->
-            val message = error.get("message")?.takeIf { !it.isJsonNull }?.asString
-                ?: "翻译服务返回错误"
-            throw AppError.BackendError(message = message)
+        root["error"]?.asObjectOrNull()?.let { error ->
+            throw AppError.BackendError(
+                message = error["message"].asStringOrNull() ?: "翻译服务返回错误"
+            )
         }
-        return root.getAsJsonArray("choices")
+        return root["choices"].asArrayOrNull()
             ?.firstOrNull()
-            ?.asJsonObject
-            ?.getAsJsonObject("message")
+            ?.asObjectOrNull()
+            ?.get("message")
+            .asObjectOrNull()
             ?.get("content")
-            ?.takeIf { !it.isJsonNull }
-            ?.asString
+            .asStringOrNull()
             .orEmpty()
     }
 
@@ -123,7 +121,5 @@ abstract class ChatCompletionsTranslator(
         private const val TRANSLATE_READ_TIMEOUT_SECONDS = 600L
 
         private const val CHAT_PATH = "chat/completions"
-
-        private val GSON = Gson()
     }
 }

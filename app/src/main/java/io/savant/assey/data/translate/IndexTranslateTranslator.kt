@@ -1,6 +1,11 @@
 package io.savant.assey.data.translate
 
 import io.savant.assey.core.net.ApiClient
+import io.savant.assey.core.net.AppJson
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 
 /**
  * Index-Translate 默认实现（免 Token，OpenAI 兼容）。
@@ -15,9 +20,12 @@ class IndexTranslateTranslator(
 
     override val id: String = ID
 
-    override val extraBody: Any = IndexTranslateExtraBody(
-        chat_template_kwargs = ChatTemplateKwargs(enable_thinking = false)
-    )
+    override val extraBody: JsonElement =
+        AppJson.encodeToJsonElement(
+            IndexTranslateExtraBody(
+                chatTemplateKwargs = ChatTemplateKwargs(enableThinking = false)
+            )
+        )
 
     companion object {
         const val ID = "index-translate"
@@ -27,13 +35,17 @@ class IndexTranslateTranslator(
 }
 
 /**
- * Index-Translate 的附加请求体。字段名直接对应 JSON，
- * 由 Gson 序列化后按顶层 key 并入请求。
+ * Index-Translate 的附加请求体：序列化成 JSON 对象后按顶层 key 并入请求。
+ * 字段名走 `@SerialName`，保持后端要求的 snake_case。
  */
+@Serializable
 data class IndexTranslateExtraBody(
-    val chat_template_kwargs: ChatTemplateKwargs
+    @SerialName("chat_template_kwargs")
+    val chatTemplateKwargs: ChatTemplateKwargs
 )
 
+@Serializable
 data class ChatTemplateKwargs(
-    val enable_thinking: Boolean
+    @SerialName("enable_thinking")
+    val enableThinking: Boolean
 )

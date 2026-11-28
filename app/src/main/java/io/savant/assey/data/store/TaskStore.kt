@@ -9,7 +9,7 @@ import java.io.File
  *
  * 只做「读文件 / 写文件」，不持有内存状态、不做业务判断：
  * 状态与增删改由 [io.savant.assey.data.model.TaskModel] 维护，
- * 序列化交给 [TaskJson]（Gson），本类不认识任何字段。
+ * 序列化交给 [TaskJson]（kotlinx.serialization），本类不认识任何字段。
  * 写盘带 400ms 节流，避免上传/解析时每次进度回调都触发磁盘 IO。
  */
 class TaskStore(context: Context) {

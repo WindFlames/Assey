@@ -17,7 +17,7 @@ import java.io.File
  * MinerU 轻量解析（免 Token，不返回图片）。
  * 限制：≤10MB、≤20 页、仅 PDF/图片/docx/pptx/xlsx。
  *
- * 网络部分全部走 [MineruApi] 的 Retrofit 接口，本类只负责阶段编排与轮询节奏；
+ * 网络部分全部走 [MineruApi]，本类只负责阶段编排与轮询节奏；
  * 结果 Markdown 的下载交给 [ResultDownloader]（内置 / 系统下载两种方案）。
  */
 class MineruLiteParser(

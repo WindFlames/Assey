@@ -1,10 +1,10 @@
 package io.savant.assey.data.chat
 
 import android.content.Context
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
-import com.google.gson.reflect.TypeToken
+import io.savant.assey.core.net.AppJson
 import io.savant.assey.domain.ChatSession
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
-import java.lang.reflect.Type
 
 /**
  * 会话持久化：整体读写 `filesDir/chat/sessions.json`。
@@ -27,8 +26,6 @@ import java.lang.reflect.Type
 class ChatStore(context: Context) {
 
     private val file = File(File(context.filesDir, "chat"), "sessions.json")
-    private val gson: Gson = GsonBuilder().create()
-    private val listType: Type = object : TypeToken<List<ChatSession>>() {}.type
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _sessions = MutableStateFlow(load())
@@ -88,7 +85,7 @@ class ChatStore(context: Context) {
             file.parentFile?.mkdirs()
             // 先写临时文件再原子替换，避免写一半被杀进程留下坏 JSON
             val tmp = File(file.parentFile, "sessions.json.tmp")
-            tmp.writeText(gson.toJson(list, listType))
+            tmp.writeText(AppJson.encodeToString(list))
             if (!tmp.renameTo(file)) {
                 file.delete()
                 tmp.renameTo(file)
@@ -101,7 +98,7 @@ class ChatStore(context: Context) {
         return runCatching {
             val text = file.readText()
             if (text.isBlank()) return emptyList()
-            gson.fromJson<List<ChatSession>>(text, listType).orEmpty()
+            AppJson.decodeFromString<List<ChatSession>>(text)
         }.getOrElse {
             // 文件损坏就备份一份，别让用户的历史对话被下次写入直接覆盖掉
             runCatching { file.renameTo(File(file.parentFile, "sessions.corrupt.json")) }

@@ -1,136 +1,179 @@
 package io.savant.assey.data.parser
 
-import com.google.gson.annotations.SerializedName
+import io.savant.assey.core.net.asStringOrNull
+import io.savant.assey.core.net.asTextOrNull
 import io.savant.assey.domain.MineruModel
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /**
  * MinerU 接口的传输模型（DTO）与内部快照。
  *
  * 约定：
- *  - `@SerializedName` 与官方文档字段严格一致，避免命名策略带来的歧义
- *  - 可选字段一律可空并提供默认值；Gson 默认不序列化 null，所以不填的参数不会出现在请求体里
- *  - DTO 只在 [MineruService] / [MineruApi] 之间流转，各 Parser 只接触下面「内部快照」
+ *  - `@SerialName` 与官方文档字段严格一致，避免命名策略带来的歧义
+ *  - 可选字段一律可空并提供默认值；`explicitNulls = false`，所以不填的参数不会出现在请求体里
+ *  - 类型不稳定的字段用 [JsonElement] 承接（官方同一个字段不同版本给数字或字符串）
+ *  - DTO 只在 [MineruApi] 内部流转，各 Parser 只接触下面「内部快照」
  */
 
 // ---------------- 通用响应外框 ----------------
 
 /**
  * 官方统一响应：`{ code, msg, trace_id, data }`。
- * `code` 用 String 承载，兼容后端返回数字或字符串两种写法（`0` 视为成功）。
+ *
+ * `code` 用 [JsonElement] 承接后再归一成字符串：官方文档写的是数字 `0`，
+ * 实际有中转会返回字符串 `"0"`，直接声明成 String 会在反序列化时报类型不符。
  */
+@Serializable
 data class MineruResponse<T>(
-    @SerializedName("code") val code: String? = null,
-    @SerializedName("msg") val msg: String? = null,
-    @SerializedName("trace_id") val traceId: String? = null,
-    @SerializedName("data") val data: T? = null
+    @SerialName("code") val code: JsonElement? = null,
+    @SerialName("msg") val msg: String? = null,
+    @SerialName("trace_id") val traceId: String? = null,
+    @SerialName("data") val data: T? = null
 ) {
-    val isSuccess: Boolean get() = code == null || code == "0"
+    /** 归一化后的业务码；缺失视为成功。 */
+    val codeText: String? get() = code.asTextOrNull()
+
+    val isSuccess: Boolean get() = codeText == null || codeText == "0"
 }
 
 // ---------------- 精准解析：请求 ----------------
 
+@Serializable
 data class UploadBatchRequest(
-    @SerializedName("enable_formula") val enableFormula: Boolean = true,
-    @SerializedName("enable_table") val enableTable: Boolean = true,
-    @SerializedName("language") val language: String = "ch",
+    @SerialName("enable_formula") val enableFormula: Boolean = true,
+    @SerialName("enable_table") val enableTable: Boolean = true,
+    @SerialName("language") val language: String = "ch",
     /** 取值为 [io.savant.assey.domain.MineruModel.value]，DTO 只负责原样传输。 */
-    @SerializedName("model_version") val modelVersion: String = MineruModel.DEFAULT.value,
-    @SerializedName("files") val files: List<UploadFileEntry>
+    @SerialName("model_version") val modelVersion: String = MineruModel.DEFAULT.value,
+    @SerialName("files") val files: List<UploadFileEntry>
 )
 
+@Serializable
 data class UploadFileEntry(
-    @SerializedName("name") val name: String,
-    @SerializedName("data_id") val dataId: String,
-    @SerializedName("is_ocr") val isOcr: Boolean = false,
-    @SerializedName("page_ranges") val pageRanges: String? = null
+    @SerialName("name") val name: String,
+    @SerialName("data_id") val dataId: String,
+    @SerialName("is_ocr") val isOcr: Boolean = false,
+    @SerialName("page_ranges") val pageRanges: String? = null
 )
 
+@Serializable
 data class UrlBatchRequest(
-    @SerializedName("enable_formula") val enableFormula: Boolean = true,
-    @SerializedName("enable_table") val enableTable: Boolean = true,
-    @SerializedName("language") val language: String = "ch",
+    @SerialName("enable_formula") val enableFormula: Boolean = true,
+    @SerialName("enable_table") val enableTable: Boolean = true,
+    @SerialName("language") val language: String = "ch",
     /** 取值为 [io.savant.assey.domain.MineruModel.value]，DTO 只负责原样传输。 */
-    @SerializedName("model_version") val modelVersion: String = MineruModel.DEFAULT.value,
-    @SerializedName("files") val files: List<UrlFileEntry>
+    @SerialName("model_version") val modelVersion: String = MineruModel.DEFAULT.value,
+    @SerialName("files") val files: List<UrlFileEntry>
 )
 
+@Serializable
 data class UrlFileEntry(
-    @SerializedName("url") val url: String,
-    @SerializedName("name") val name: String,
-    @SerializedName("data_id") val dataId: String,
-    @SerializedName("is_ocr") val isOcr: Boolean = false,
-    @SerializedName("page_ranges") val pageRanges: String? = null
+    @SerialName("url") val url: String,
+    @SerialName("name") val name: String,
+    @SerialName("data_id") val dataId: String,
+    @SerialName("is_ocr") val isOcr: Boolean = false,
+    @SerialName("page_ranges") val pageRanges: String? = null
 )
 
 // ---------------- 精准解析：响应 ----------------
 
+@Serializable
 data class UploadBatchData(
-    @SerializedName("batch_id") val batchId: String? = null,
-    /** 官方是字符串数组；这里用 Any 兼容对象数组 `[{ "file_url": ... }]`。 */
-    @SerializedName("file_urls") val fileUrls: List<Any?>? = null
+    @SerialName("batch_id") val batchId: String? = null,
+    /** 官方是字符串数组；这里用 [JsonElement] 兼容对象数组 `[{ "file_url": ... }]`。 */
+    @SerialName("file_urls") val fileUrls: List<JsonElement>? = null
 )
 
+/** `file_urls` 的两种形态（`"https://..."` 或 `{ "file_url": "..." }`）取同一个值。 */
+internal fun JsonElement.urlOrNull(): String? {
+    val direct = asStringOrNull()
+    if (direct != null) return direct.takeIf { it.isNotBlank() }
+    val objectValue = this as? JsonObject ?: return null
+    return (objectValue["file_url"] ?: objectValue["url"]).asStringOrNull()
+        ?.takeIf { it.isNotBlank() }
+}
+
+@Serializable
 data class BatchData(
-    @SerializedName("batch_id") val batchId: String? = null
+    @SerialName("batch_id") val batchId: String? = null
 )
 
+@Serializable
 data class BatchResultData(
-    @SerializedName("batch_id") val batchId: String? = null,
-    @SerializedName("extract_result") val extractResult: List<ExtractResultItem>? = null
+    @SerialName("batch_id") val batchId: String? = null,
+    @SerialName("extract_result") val extractResult: List<ExtractResultItem>? = null
 )
 
+@Serializable
 data class ExtractResultItem(
-    @SerializedName("file_name") val fileName: String? = null,
-    @SerializedName("data_id") val dataId: String? = null,
-    @SerializedName("state") val state: String? = null,
-    @SerializedName("err_msg") val errMsg: String? = null,
-    @SerializedName("full_zip_url") val fullZipUrl: String? = null,
-    @SerializedName("extract_progress") val extractProgress: ExtractProgress? = null
+    @SerialName("file_name") val fileName: String? = null,
+    @SerialName("data_id") val dataId: String? = null,
+    @SerialName("state") val state: String? = null,
+    @SerialName("err_msg") val errMsg: String? = null,
+    @SerialName("full_zip_url") val fullZipUrl: String? = null,
+    @SerialName("extract_progress") val extractProgress: ExtractProgress? = null
 )
 
+@Serializable
 data class ExtractProgress(
-    @SerializedName("extracted_pages") val extractedPages: Int = 0,
-    @SerializedName("total_pages") val totalPages: Int = 0,
-    @SerializedName("start_time") val startTime: String? = null
+    @SerialName("extracted_pages") val extractedPages: Int = 0,
+    @SerialName("total_pages") val totalPages: Int = 0,
+    @SerialName("start_time") val startTime: String? = null
 )
 
 // ---------------- 轻量解析：请求 ----------------
 
+@Serializable
 data class LiteFileRequest(
-    @SerializedName("file_name") val fileName: String,
-    @SerializedName("language") val language: String = "ch",
-    @SerializedName("enable_table") val enableTable: Boolean = true,
-    @SerializedName("is_ocr") val isOcr: Boolean = false,
-    @SerializedName("enable_formula") val enableFormula: Boolean = true,
+    @SerialName("file_name") val fileName: String,
+    @SerialName("language") val language: String = "ch",
+    @SerialName("enable_table") val enableTable: Boolean = true,
+    @SerialName("is_ocr") val isOcr: Boolean = false,
+    @SerialName("enable_formula") val enableFormula: Boolean = true,
     /** 与精准解析不同：轻量接口字段名是单数 page_range，且只支持 `1-10` 或 `5`。 */
-    @SerializedName("page_range") val pageRange: String? = null
+    @SerialName("page_range") val pageRange: String? = null
 )
 
+@Serializable
 data class LiteUrlRequest(
-    @SerializedName("url") val url: String,
-    @SerializedName("file_name") val fileName: String,
-    @SerializedName("language") val language: String = "ch",
-    @SerializedName("enable_table") val enableTable: Boolean = true,
-    @SerializedName("is_ocr") val isOcr: Boolean = false,
-    @SerializedName("enable_formula") val enableFormula: Boolean = true,
-    @SerializedName("page_range") val pageRange: String? = null
+    @SerialName("url") val url: String,
+    @SerialName("file_name") val fileName: String,
+    @SerialName("language") val language: String = "ch",
+    @SerialName("enable_table") val enableTable: Boolean = true,
+    @SerialName("is_ocr") val isOcr: Boolean = false,
+    @SerialName("enable_formula") val enableFormula: Boolean = true,
+    @SerialName("page_range") val pageRange: String? = null
 )
 
 // ---------------- 轻量解析：响应 ----------------
 
+@Serializable
 data class LiteSubmitData(
-    @SerializedName("task_id") val taskId: String? = null,
-    @SerializedName("file_url") val fileUrl: String? = null,
+    @SerialName("task_id") val taskId: String? = null,
+    @SerialName("file_url") val fileUrl: String? = null,
     /** 兼容旧版字段名。 */
-    @SerializedName("upload_url") val uploadUrl: String? = null
+    @SerialName("upload_url") val uploadUrl: String? = null
 )
 
+@Serializable
 data class LiteResultData(
-    @SerializedName("task_id") val taskId: String? = null,
-    @SerializedName("state") val state: String? = null,
-    @SerializedName("markdown_url") val markdownUrl: String? = null,
-    @SerializedName("err_msg") val errMsg: String? = null,
-    @SerializedName("err_code") val errCode: Int? = null
+    @SerialName("task_id") val taskId: String? = null,
+    @SerialName("state") val state: String? = null,
+    @SerialName("markdown_url") val markdownUrl: String? = null,
+    @SerialName("err_msg") val errMsg: String? = null,
+    @SerialName("err_code") val errCode: Int? = null
+)
+
+// ---------------- 错误体 ----------------
+
+/** 官方把失败原因放在 `{ code, msg }` 里，HTTP 状态码往往只是 400/200。 */
+@Serializable
+data class MineruErrorBody(
+    @SerialName("code") val code: JsonElement? = null,
+    @SerialName("msg") val msg: String? = null
 )
 
 // ---------------- 内部快照（Parser 只依赖这些） ----------------

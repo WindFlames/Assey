@@ -45,7 +45,7 @@ class AppContainer(context: Context) {
     val exporter = Exporter(appContext)
     val zipWriter = ZipWriter()
 
-    /** MinerU 的全部网络调用都走这一个 Retrofit 实例，Token 由拦截器按请求动态注入。 */
+    /** MinerU 的全部网络调用都走这一个 profile，Token 由共享拦截器按请求动态注入。 */
     val mineruApi = MineruApi(
         api = apiClient,
         tokenProvider = { settings.snapshot().mineruToken }

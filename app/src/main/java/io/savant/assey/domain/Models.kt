@@ -1,5 +1,6 @@
 package io.savant.assey.domain
 
+import kotlinx.serialization.Serializable
 import java.io.File
 
 /** 解析后端选择。 */
@@ -36,7 +37,7 @@ enum class MineruModel(val value: String, val label: String) {
 
 /**
  * 结果包下载方式。
- *  - BUILT_IN：App 内用 OkHttp/Retrofit 流式下载，进度在任务页与通知栏
+ *  - BUILT_IN：App 内用 OkHttp 流式下载，进度在任务页与通知栏
  *  - EXTERNAL：交给系统 DownloadManager，通知栏可见，可切后台甚至退出 App
  */
 enum class DownloadMode(val label: String) {
@@ -83,8 +84,11 @@ enum class ParseStage {
     FINISHED
 }
 
+/** 解析选项。字段名即 tasks.json 里的键名，改名等于丢弃用户已有任务。 */
+@Serializable
 data class ParseOptions(
-    /** 解析模型版本 */
+    /** 解析模型版本，按官方取值持久化（见 [MineruModelSerializer]） */
+    @Serializable(with = MineruModelSerializer::class)
     val model: MineruModel = MineruModel.DEFAULT,
     /** 空串表示全部页码，格式如 1-10 或 2,4-6 */
     val pageRanges: String = "",
@@ -127,11 +131,19 @@ data class ParseResult(
     val backendId: String
 )
 
-/** 持久化在本地的一条任务记录。 */
+/**
+ * 持久化在本地的一条任务记录。
+ *
+ * 序列化规则见 `domain/Serializers.kt`：枚举宁可回落也不抛异常，
+ * 因为一条坏数据不该让「历史任务」整页消失。
+ */
+@Serializable
 data class TaskRecord(
-    val id: String,
-    val title: String,
-    val sourceKind: SourceKind,
+    /** 缺 id 的记录在读盘时会被丢掉；给默认值是为了让「一条坏记录」不至于让整份文件解析失败。 */
+    val id: String = "",
+    val title: String = "",
+    @Serializable(with = SourceKindSerializer::class)
+    val sourceKind: SourceKind = SourceKind.LOCAL_FILE,
     val sourceUri: String? = null,
     val remoteUrl: String? = null,
     val localPath: String? = null,
@@ -139,6 +151,7 @@ data class TaskRecord(
     val backendId: String? = null,
     val backendName: String? = null,
     val options: ParseOptions = ParseOptions(),
+    @Serializable(with = TaskStatusSerializer::class)
     val status: TaskStatus = TaskStatus.DRAFT,
     val stageLabel: String = "",
     val pagesDone: Int = 0,
@@ -151,6 +164,7 @@ data class TaskRecord(
     val markdownPath: String? = null,
     val assetsPath: String? = null,
     val translatedPath: String? = null,
+    @Serializable(with = TranslateStatusSerializer::class)
     val translateStatus: TranslateStatus = TranslateStatus.NONE,
     val supportsImages: Boolean = true,
     val warning: String? = null,

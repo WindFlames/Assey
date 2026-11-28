@@ -18,7 +18,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * MinerU 精准解析（需要 Token，返回 Markdown + 图片）。
  * 专有参数（model_version / page_ranges / data_id ...）全部封装在本类内部。
  *
- * 网络部分全部走 [MineruApi] 的 Retrofit 接口，本类只负责阶段编排与轮询节奏。
+ * 网络部分全部走 [MineruApi]，本类只负责阶段编排与轮询节奏。
  */
 class MineruPrecisionParser(
     private val api: MineruApi,

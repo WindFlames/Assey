@@ -1,15 +1,19 @@
 package io.savant.assey.domain
 
+import kotlinx.serialization.Serializable
+
 /** 对话角色。序列化时按 name 存，读取失败回落到 USER。 */
+@Serializable
 enum class ChatRole { USER, ASSISTANT }
 
 /**
  * 一条对话消息。
  *
- * 所有字段都给了默认值：Gson 读 JSON 时才能走无参构造，缺失字段也不会变成 null。
+ * 所有字段都给了默认值：历史文件缺字段时用默认值补齐，不会变成 null。
  * [error] 为 true 表示这条 assistant 消息存的是错误提示（不是模型输出），
  * UI 用不同配色展示，并允许点击重试。
  */
+@Serializable
 data class ChatMessage(
     val id: String = "",
     val role: ChatRole = ChatRole.USER,
@@ -21,6 +25,7 @@ data class ChatMessage(
 }
 
 /** 一次完整的会话。消息量大也不分页，直接整体存在 JSON 里。 */
+@Serializable
 data class ChatSession(
     val id: String = "",
     val title: String = "",

@@ -5,7 +5,7 @@ import java.util.UUID
 
 /**
  * Token 有效性检测。
- * 用一次「查询不存在的 batch」请求来验证鉴权（走 Retrofit 的同一个 batchResult 接口）：
+ * 用一次「查询不存在的 batch」请求来验证鉴权（走同一个 batchResult 路径，但不判状态码）：
  *  - A0202 / A0211 / A0201 / 401 / 403 → Token 无效
  *  - 其他业务码（例如 batch 不存在）或 404 → 说明 Token 已被服务端接受
  */

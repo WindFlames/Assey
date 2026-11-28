@@ -1,14 +1,20 @@
 package io.savant.assey.data.chat
 
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import io.savant.assey.core.AppError
 import io.savant.assey.core.net.ApiClient
 import io.savant.assey.core.net.Auth
 import io.savant.assey.core.net.BackendProfile
 import io.savant.assey.core.net.Timeouts
+import io.savant.assey.core.net.asArrayOrNull
+import io.savant.assey.core.net.asObjectOrNull
+import io.savant.assey.core.net.asStringOrNull
+import io.savant.assey.core.net.parseJsonObject
 import io.savant.assey.domain.ChatRequest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /**
  * OpenAI 兼容的 Chat Completions 流式客户端。
@@ -65,46 +71,41 @@ class ChatApi(private val api: ApiClient) {
         }
     }
 
-    private fun buildBody(req: ChatRequest): JsonObject {
-        val messages = JsonArray()
-        req.systemPrompt?.takeIf { it.isNotBlank() }?.let { prompt ->
-            messages.add(JsonObject().apply {
-                addProperty("role", "system")
-                addProperty("content", prompt)
-            })
-        }
-        req.messages.forEach { message ->
-            // 错误占位和空的 assistant 占位都不该发给模型
-            if (message.error) return@forEach
-            if (!message.isUser && message.content.isBlank()) return@forEach
-            messages.add(JsonObject().apply {
-                addProperty("role", if (message.isUser) "user" else "assistant")
-                addProperty("content", message.content)
-            })
-        }
-        return JsonObject().apply {
-            addProperty("model", req.model)
-            addProperty("stream", true)
-            addProperty("temperature", req.temperature)
-            req.maxTokens?.let { addProperty("max_tokens", it) }
-            add("messages", messages)
+    private fun buildBody(req: ChatRequest): JsonObject = buildJsonObject {
+        put("model", req.model)
+        put("stream", true)
+        put("temperature", req.temperature)
+        req.maxTokens?.let { put("max_tokens", it) }
+        putJsonArray("messages") {
+            req.systemPrompt?.takeIf { it.isNotBlank() }?.let { prompt ->
+                addJsonObject {
+                    put("role", "system")
+                    put("content", prompt)
+                }
+            }
+            req.messages.forEach { message ->
+                // 错误占位和空的 assistant 占位都不该发给模型
+                if (message.error) return@forEach
+                if (!message.isUser && message.content.isBlank()) return@forEach
+                addJsonObject {
+                    put("role", if (message.isUser) "user" else "assistant")
+                    put("content", message.content)
+                }
+            }
         }
     }
 
     /** 取一段增量：兼容 delta.content（流式）与 message.content（不支持流式时的整段返回）。 */
     private fun parseDelta(payload: String): String? {
-        val obj = runCatching { JsonParser.parseString(payload).asJsonObject }.getOrNull() ?: return null
-        obj.getAsJsonObject("error")?.let { error ->
-            val message = error.get("message")?.takeIf { !it.isJsonNull }?.asString
-                ?: "模型返回错误"
-            throw AppError.BackendError(message = message)
+        val obj = parseJsonObject(payload) ?: return null
+        obj["error"]?.asObjectOrNull()?.let { error ->
+            throw AppError.BackendError(
+                message = error["message"].asStringOrNull() ?: "模型返回错误"
+            )
         }
-        val choice = obj.getAsJsonArray("choices")?.firstOrNull()?.asJsonObject ?: return null
-        choice.getAsJsonObject("delta")
-            ?.get("content")?.takeIf { !it.isJsonNull }?.let { return it.asString }
-        choice.getAsJsonObject("message")
-            ?.get("content")?.takeIf { !it.isJsonNull }?.let { return it.asString }
-        return null
+        val choice = obj["choices"].asArrayOrNull()?.firstOrNull()?.asObjectOrNull() ?: return null
+        return choice["delta"].asObjectOrNull()?.get("content").asStringOrNull()
+            ?: choice["message"].asObjectOrNull()?.get("content").asStringOrNull()
     }
 
     private companion object {

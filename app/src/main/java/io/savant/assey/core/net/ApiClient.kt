@@ -3,11 +3,11 @@ package io.savant.assey.core.net
 import io.savant.assey.core.AppError
 import io.savant.assey.core.Http
 import io.savant.assey.core.mapIoError
-import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
@@ -28,15 +28,15 @@ import kotlin.coroutines.coroutineContext
 /**
  * 统一的 HTTP 执行器：所有后端共用同一套请求构造、鉴权、超时、进度与错误映射。
  *
- * 提供四种形态，覆盖本应用的全部调用：
- *  - [postJson]      一次 JSON 往返（翻译）
+ * 提供五种形态，覆盖本应用的全部调用：
+ *  - [getJson]       一次 GET，返回响应体原文（轮询类接口）
+ *  - [postJson]      一次 JSON 往返（翻译、提交任务）
  *  - [stream]        SSE 长连接逐行读取（对话）
  *  - [download]     绝对地址下载到文件 / 边下边处理（MinerU 结果包）
  *  - [upload]       绝对地址预签名 PUT（MinerU 文件上传）
  *
- * 二进制传输刻意不走 Retrofit：`@Streaming` 拿到的还是 `ResponseBody`，
- * 进度、完整性校验、取消都得自己写一遍，不如直接用 OkHttp。JSON 接口仍可交给
- * Retrofit（见 [client]），那部分注解和 DTO 更省事。
+ * 只负责「发出去、拿回来、出错怎么讲」，不认识任何一个业务 DTO：
+ * JSON 的序列化与反序列化由各调用方用 kotlinx.serialization 完成。
  */
 class ApiClient(private val http: Http) {
 
@@ -58,17 +58,58 @@ class ApiClient(private val http: Http) {
 
     // ---------------- JSON ----------------
 
+    /**
+     * 发一个 GET，返回响应体原文。非 2xx 抛 [AppError]。
+     * [errorMapper] 用于让调用方按自家业务码改写错误（MinerU 的 code 比 HTTP 状态码更准）。
+     */
+    suspend fun getJson(
+        profile: BackendProfile,
+        path: String,
+        errorMapper: ((Response) -> AppError)? = null
+    ): String {
+        val request = Request.Builder()
+            .url(profile.endpoint(path))
+            .get()
+            .build()
+        return execute(request, client(profile), profile, errorMapper) { response ->
+            response.body.string()
+        }
+    }
+
     /** 发一个 JSON 请求，返回响应体原文。非 2xx 抛 [AppError]。 */
     suspend fun postJson(
         profile: BackendProfile,
         path: String,
-        body: JsonObject
+        body: JsonObject,
+        errorMapper: ((Response) -> AppError)? = null
     ): String {
         val request = Request.Builder()
             .url(profile.endpoint(path))
             .post(body.toString().toRequestBody(JSON))
             .build()
-        return execute(request, client(profile), profile) { response -> response.body.string() }
+        return execute(request, client(profile), profile, errorMapper) { response ->
+            response.body.string()
+        }
+    }
+
+    /**
+     * 只发请求、不判状态码，把状态码与响应体原样交给调用方。
+     *
+     * 用于「探测凭据是否被接受」这类场景：401 和「业务码 A0202」都是失败，
+     * 但两者的响应体都要读出来才能区分，走 [execute] 反而会把有用信息变成异常。
+     */
+    suspend fun probe(profile: BackendProfile, path: String): Exchange = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(profile.endpoint(path)).get().build()
+        val call = client(profile).newCall(request)
+        coroutineContext.job.invokeOnCompletion { call.cancel() }
+        try {
+            call.execute().use { response ->
+                Exchange(response.code, response.body.string())
+            }
+        } catch (e: IOException) {
+            if (call.isCanceled()) throw CancellationException("已取消")
+            throw mapIoError(e)
+        }
     }
 
     // ---------------- 流式 ----------------
@@ -246,6 +287,12 @@ class ApiStream(
     val contentType: String?,
     val contentLength: Long,
     val source: BufferedSource
+)
+
+/** 不看状态码的原始响应，供 [ApiClient.probe] 使用。 */
+class Exchange(
+    val code: Int,
+    val body: String
 )
 
 /** 下载流与声明的长度（未知时为 -1）。 */

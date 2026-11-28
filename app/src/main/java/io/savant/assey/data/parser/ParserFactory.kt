@@ -11,7 +11,7 @@ import java.io.File
  * 解析后端工厂。UI 只传 ParserKind，不感知具体实现。
  * 「自动」：有 Token 走精准（20MB 内），无 Token 走轻量（10MB 内，提示无图片）。
  *
- * 两个后端共享同一个 [MineruApi]（Retrofit 实例 + 动态 Token 拦截器），
+ * 两个后端共享同一个 [MineruApi]（统一的 profile + 动态 Token 拦截器），
  * 下载方式由 [downloaderProvider] 按当前设置返回（内置 / 系统下载）。
  */
 class ParserFactory(
