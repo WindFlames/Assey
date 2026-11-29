@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 
 /**
- * Index-Translate 默认实现（免 Token，OpenAI 兼容）。
+ * Index-Translate 实现（OpenAI 兼容，免 Token）。
  * 专有参数 chat_template_kwargs 只存在于本类，不会泄漏到领域层。
  */
 class IndexTranslateTranslator(
@@ -20,6 +20,9 @@ class IndexTranslateTranslator(
 
     override val id: String = ID
 
+    /** 服务端不校验 Key，但头不能缺。 */
+    override val blankKeyToken: String = "EMPTY"
+
     override val extraBody: JsonElement =
         AppJson.encodeToJsonElement(
             IndexTranslateExtraBody(
@@ -29,8 +32,6 @@ class IndexTranslateTranslator(
 
     companion object {
         const val ID = "index-translate"
-        const val BASE_URL = "https://index-translate.bilibili.com/v1"
-        const val DEFAULT_MODEL = "Index-Translate-35B-A3B"
     }
 }
 

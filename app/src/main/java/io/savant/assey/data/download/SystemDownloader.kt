@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 外部方案：把传输交给系统 DownloadManager。
@@ -121,7 +122,7 @@ class SystemDownloader(
 
                 else -> onProgress(snapshot.done, snapshot.total)
             }
-            delay(POLL_INTERVAL_MS)
+            delay(POLL_INTERVAL_MS.milliseconds)
         }
     }
 

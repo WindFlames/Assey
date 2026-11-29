@@ -93,7 +93,7 @@ class AppController(private val container: AppContainer) {
                     sizeBytes = size ?: 0L,
                     options = options,
                     status = TaskStatus.DRAFT,
-                    autoTranslate = settings.value.autoTranslate
+                    autoTranslate = settings.value.autoTranslate && settings.value.translatorReady
                 )
                 container.taskModel.add(record)
                 route.value = "task/${record.id}"
@@ -120,7 +120,7 @@ class AppController(private val container: AppContainer) {
                 remoteUrl = trimmed,
                 options = options,
                 status = TaskStatus.DRAFT,
-                autoTranslate = settings.value.autoTranslate
+                autoTranslate = settings.value.autoTranslate && settings.value.translatorReady
             )
             container.taskModel.add(record)
             route.value = "task/${record.id}"
@@ -139,6 +139,11 @@ class AppController(private val container: AppContainer) {
     }
 
     fun retranslate(taskId: String) {
+        val settings = container.settings.snapshot()
+        if (!settings.translatorReady) {
+            toast.value = "翻译服务未配置：请到设置页填写 Base URL 与模型名"
+            return
+        }
         runCatching { TaskService.startTranslate(container.appContext, taskId) }
             .onFailure { toast.value = "启动翻译失败：${it.userMessage()}" }
     }

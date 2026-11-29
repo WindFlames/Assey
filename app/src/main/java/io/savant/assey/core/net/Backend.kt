@@ -5,10 +5,11 @@ import io.savant.assey.core.AppError
 /**
  * 一个后端服务的连接与鉴权描述。
  *
- * 应用要对接三类形态完全不同的服务，差异只有这几项：
+ * 应用要对接几类形态完全不同的服务，差异只有这几项：
  *  - MinerU：`Bearer` 只对 `/api/v4/` 加（预签名上传/下载地址带上就会被拒）
  *  - Index-Translate：必须自定义 `User-Agent`，Key 为空时仍要发 `Bearer EMPTY`
  *  - 任意 OpenAI 兼容端点：Bearer 可选（本地 vLLM / Ollama 不校验）
+ *  - Anthropic Messages：凭据走 `x-api-key`，另需 `anthropic-version` 头
  *
  * 把这些差异收敛到 profile 后，上层只关心「往哪个路径发什么 JSON」。
  * 新增后端 = 声明一个 profile，不需要再写一套请求/错误处理。
@@ -37,15 +38,15 @@ class BackendProfile(
     }
 }
 
-/** 请求鉴权方式。token 用 lambda 取，MinerU 的 Token 在设置里可以随时改。 */
+/** 请求鉴权方式。token 用 lambda 取，服务地址与 Key 在设置里可以随时改。 */
 sealed interface Auth {
 
-    /** 针对某个请求路径算出要加的 `Authorization` 值；null 表示不加头。 */
-    fun headerFor(path: String): String?
+    /** 针对某个请求路径要加的鉴权头；空表示不加。 */
+    fun headersFor(path: String): Map<String, String>
 
     /** 不加任何鉴权头。 */
     data object None : Auth {
-        override fun headerFor(path: String): String? = null
+        override fun headersFor(path: String): Map<String, String> = emptyMap()
     }
 
     /**
@@ -58,10 +59,25 @@ sealed interface Auth {
         private val pathPrefix: String? = null
     ) : Auth {
 
-        override fun headerFor(path: String): String? {
-            if (pathPrefix != null && !path.startsWith(pathPrefix)) return null
+        override fun headersFor(path: String): Map<String, String> {
+            if (pathPrefix != null && !path.startsWith(pathPrefix)) return emptyMap()
             val token = tokenProvider().trim()
-            return if (token.isEmpty()) null else "Bearer $token"
+            return if (token.isEmpty()) emptyMap() else mapOf("Authorization" to "Bearer $token")
+        }
+    }
+
+    /**
+     * 把凭据原样放进指定 header。Anthropic 用 `x-api-key`，不认 `Authorization: Bearer`。
+     * token 为空则不加头。
+     */
+    class Token(
+        private val name: String,
+        private val tokenProvider: () -> String
+    ) : Auth {
+
+        override fun headersFor(path: String): Map<String, String> {
+            val token = tokenProvider().trim()
+            return if (token.isEmpty()) emptyMap() else mapOf(name to token)
         }
     }
 }

@@ -206,14 +206,32 @@ chunks.joinToString("") { it.text + it.joiner } == source
 
 ### 7.4 后端选择
 
-`TranslatorFactory`：
+`TranslatorFactory` 不预设厂商默认值：设置页填的 Base URL + 模型名 + Key 就是全部配置，
+没填齐时直接抛 `TranslationError`（手动重试会先被 `translatorReady` 拦下并提示）。
 
 - Base URL 含 `index-translate` → `IndexTranslateTranslator`
   - 必须自定义 `User-Agent`（否则 412）
-  - `Authorization: Bearer EMPTY`（未填 Key 时）
+  - `Authorization: Bearer EMPTY`（未填 Key 时，由 `blankKeyToken` 覆盖）
   - `chat_template_kwargs.enable_thinking = false`
   - `max_tokens = 4096`
-- 其他 → `OpenAiCompatibleTranslator`（标准 `/chat/completions`）
+- 其他 → `OpenAiCompatibleTranslator`（标准 `/chat/completions`；Key 留空则不发 Authorization 头）
+
+### 7.5 对话（Chat）
+
+`ChatApi` 是协议中间层，上层只看到「送一轮上下文，收文本增量」：
+
+| 协议 | 路径 | 鉴权 | 增量 |
+|---|---|---|---|
+| OpenAI 兼容 | `/chat/completions` | `Authorization: Bearer` | `choices[].delta.content` |
+| Anthropic Messages | `/v1/messages` | `x-api-key` + `anthropic-version` | `content_block_delta.delta.text` |
+
+- 协议由设置里的 `ChatProtocol` 决定，`AUTO` 时按地址猜（含 `anthropic` / `claude` 走 Anthropic）。
+- Anthropic 的路径会自动补 `/v1`；`system` 放顶层，`max_tokens` 必填（默认 4096），
+  流结束是 `message_stop` 而不是 `[DONE]`。
+- `ChatTurns.kt` 统一裁剪上下文：丢掉错误/空占位、合并连续同角色、丢掉开头的 assistant
+  （Anthropic 要求首条是 user）。
+- 两套实现都直接读 SSE 原文，中转站忽略 `stream:true` 返回整段 JSON 时走非流式解析兜底。
+- `Auth.Token(name)` 把凭据放进任意 header，`Authorization` 不再是唯一选择。
 
 ## 8. 导出与分享
 
@@ -225,7 +243,8 @@ chunks.joinToString("") { it.text + it.joiner } == source
 
 ## 9. 安全与工程细节
 
-- Token / API Key 使用 Android Keystore AES-256-GCM 加密后落盘，界面脱敏。
+- Token / API Key 用 Tink 加密后落盘：AES-256-GCM 数据密钥（keyset）经 Android Keystore
+  里的 Master Key 加密，密文带字段 AAD，界面脱敏。
 - Token 输入会清理 `Bearer ` 前缀、引号与空白。
 - 预签名上传不带鉴权头与 `Content-Type`，避免签名不匹配。
 - 上传、下载、`content://` 复制全部流式处理，不整文件进内存。

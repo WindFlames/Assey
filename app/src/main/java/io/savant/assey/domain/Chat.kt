@@ -34,6 +34,31 @@ data class ChatSession(
     val messages: List<ChatMessage> = emptyList()
 )
 
+/** 对话协议：决定请求路径、鉴权头和响应怎么解析。 */
+enum class ChatProtocol(val label: String) {
+    /** 按地址猜：含 anthropic / claude 的走 Anthropic，其余按 OpenAI 处理。 */
+    AUTO("自动识别"),
+    OPENAI("OpenAI 兼容"),
+    ANTHROPIC("Anthropic");
+
+    fun resolve(baseUrl: String): ChatProtocol = when (this) {
+        AUTO -> {
+            val url = baseUrl.lowercase()
+            if (url.contains("anthropic") || url.contains("claude")) ANTHROPIC else OPENAI
+        }
+
+        else -> this
+    }
+}
+
+/** 可替换的对话后端契约：上层只看到「送一轮上下文，拿文本增量」。 */
+interface ChatBackend {
+    val id: String
+
+    /** 流式请求，每拿到一段文本增量回调 [onDelta]，返回完整回答。 */
+    suspend fun stream(req: ChatRequest, onDelta: (String) -> Unit): String
+}
+
 /** 发给模型的请求参数（已按当前设置解析完成的最终值）。 */
 data class ChatRequest(
     val baseUrl: String,
@@ -41,6 +66,7 @@ data class ChatRequest(
     val model: String,
     val systemPrompt: String?,
     val messages: List<ChatMessage>,
+    val protocol: ChatProtocol = ChatProtocol.AUTO,
     val temperature: Double = 0.7,
     val maxTokens: Int? = null
 )

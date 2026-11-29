@@ -128,6 +128,20 @@ class ChatController(private val container: AppContainer) {
         store.mutate(sessionId) { it.copy(messages = it.messages + placeholder) }
 
         val settings = container.settings.snapshot()
+        if (!settings.chatReady) {
+            // 没配端点就不发请求，直接在占位气泡里说清楚去哪儿配
+            val message = "对话服务未配置：请到设置页填写 Base URL 与模型名"
+            store.mutate(sessionId) { session ->
+                session.copy(
+                    messages = session.messages.map {
+                        if (it.id == placeholder.id) it.copy(content = message, error = true) else it
+                    }
+                )
+            }
+            toast.value = message
+            store.flush()
+            return
+        }
         // 只带最近若干条，长对话不至于把上下文窗口一次打满
         val context = history.filterNot { it.error }.takeLast(MAX_CONTEXT_MESSAGES)
 
@@ -206,7 +220,8 @@ class ChatController(private val container: AppContainer) {
         // 留空则复用翻译服务的地址/Key，大多数中转站两边是同一套凭证
         baseUrl = chatBaseUrl.trim().ifBlank { translatorBaseUrl },
         apiKey = chatApiKey.trim().ifBlank { translatorApiKey },
-        model = chatModel.trim().ifBlank { Settings.DEFAULT_CHAT_MODEL },
+        model = chatModel.trim(),
+        protocol = chatProtocol,
         systemPrompt = chatSystemPrompt,
         messages = history
     )

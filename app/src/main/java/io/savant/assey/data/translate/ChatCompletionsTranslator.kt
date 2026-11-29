@@ -25,11 +25,13 @@ import kotlinx.serialization.json.putJsonArray
  * 带进来 37000 多个模型/Builder 类（APK 里 dex 的 84%）。传输细节交给 [ApiClient]，
  * 这里只描述「这个后端长什么样」和「怎么从响应里取文本」。
  *
- * Index-Translate 的额外约束：
- *  - baseUrl 指向 https://index-translate.bilibili.com/v1
- *  - apiKey 为空时仍发 `Bearer EMPTY`（服务端不校验但不能缺头）
- *  - User-Agent 必须显式设置，服务端会拒绝默认 UA
- *  - chat_template_kwargs 通过 [extraBody] 原样并入请求体
+ * 通用约定（对任意 OpenAI 兼容端点成立）：
+ *  - 只依赖 Base URL + 模型名 + Key；
+ *  - Key 留空 = 不带 Authorization 头（本地 vLLM / Ollama 就是这样）；
+ *  - 响应取 `choices[0].message.content`。
+ *
+ * Index-Translate 的额外约束由子类覆盖：Key 为空仍要发 `Bearer EMPTY`
+ * （服务端不校验但不能缺头），并附加 chat_template_kwargs。
  */
 abstract class ChatCompletionsTranslator(
     private val api: ApiClient,
@@ -44,6 +46,9 @@ abstract class ChatCompletionsTranslator(
      */
     protected open val extraBody: JsonElement? = null
 
+    /** Key 留空时替代发送的令牌；空串表示干脆不发 Authorization 头。 */
+    protected open val blankKeyToken: String = ""
+
     protected open val temperature: Double = 0.0
     protected open val maxTokens: Int = 4096
 
@@ -51,7 +56,7 @@ abstract class ChatCompletionsTranslator(
         id = "translate",
         displayName = "翻译服务",
         baseUrl = baseUrl,
-        auth = Auth.Bearer({ apiKey.ifBlank { "EMPTY" } }),
+        auth = Auth.Bearer({ apiKey.ifBlank { blankKeyToken } }),
         headers = mapOf("User-Agent" to USER_AGENT),
         // 单块翻译可能较慢
         timeouts = Timeouts(readSeconds = TRANSLATE_READ_TIMEOUT_SECONDS)

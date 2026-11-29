@@ -41,4 +41,35 @@ class MarkdownBlocksTest {
         val blocks = MarkdownBlocks.parse("$$\nE = mc^2\n$$")
         assertEquals("E = mc^2", (blocks.single() as MdBlock.Math).text)
     }
+
+    @Test
+    fun `parses table alignment`() {
+        val md = "| a | b | c |\n| :--- | :---: | ---: |\n| 1 | 2 | 3 |"
+        val table = MarkdownBlocks.parse(md).filterIsInstance<MdBlock.Table>().single()
+        assertEquals(
+            listOf(MdAlign.START, MdAlign.CENTER, MdAlign.END),
+            table.aligns
+        )
+    }
+
+    @Test
+    fun `parses task items and continuation lines`() {
+        val md = "- [x] done\n- [ ] todo\n- item\n  continued here"
+        val list = MarkdownBlocks.parse(md).filterIsInstance<MdBlock.Bullets>().single()
+        assertEquals(3, list.items.size)
+        assertEquals(true, list.items[0].task)
+        assertEquals("done", list.items[0].text)
+        assertEquals(false, list.items[1].task)
+        assertEquals("item continued here", list.items[2].text)
+        assertEquals(null, list.items[2].task)
+    }
+
+    @Test
+    fun `keeps ordered markers`() {
+        val list = MarkdownBlocks.parse("1. one\n2) two")
+            .filterIsInstance<MdBlock.Bullets>()
+            .single()
+        assertTrue(list.items[0].ordered)
+        assertEquals("2)", list.items[1].marker)
+    }
 }

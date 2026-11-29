@@ -229,7 +229,7 @@ private fun IntroCard(settings: Settings) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "MinerU 解析公式/表格/插图，Index-Translate 翻译中文；" +
+                "MinerU 解析公式/表格/插图，翻译走任意 OpenAI 兼容端点；" +
                     "代码、公式、图片路径与 URL 会被完整保留。",
                 fontSize = 12.sp,
                 lineHeight = 18.sp,

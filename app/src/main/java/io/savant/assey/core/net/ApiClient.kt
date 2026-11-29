@@ -308,7 +308,9 @@ private class ProfileInterceptor(private val profile: BackendProfile) : Intercep
         val request = chain.request()
         val builder = request.newBuilder()
         profile.headers.forEach { (name, value) -> builder.header(name, value) }
-        profile.auth.headerFor(request.url.encodedPath)?.let { builder.header("Authorization", it) }
+        profile.auth.headersFor(request.url.encodedPath).forEach { (name, value) ->
+            builder.header(name, value)
+        }
         return chain.proceed(builder.build())
     }
 }

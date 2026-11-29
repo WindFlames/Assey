@@ -186,7 +186,7 @@ class TaskRunner(private val container: AppContainer) {
             )
         }
 
-        if (autoTranslate) {
+        if (autoTranslate && container.translatorFactory.isConfigured()) {
             try {
                 translate(taskId)
             } catch (e: CancellationException) {

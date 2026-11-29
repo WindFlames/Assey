@@ -134,7 +134,7 @@ fun ChatScreen(
                             maxLines = 1
                         )
                         Text(
-                            settings.chatModel.ifBlank { Settings.DEFAULT_CHAT_MODEL },
+                            settings.chatModel.ifBlank { "未配置对话服务" },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -9,6 +9,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 /**
  * 从 content:// / file:// 流式复制到 App 私有目录，边复制边回报进度。
@@ -111,9 +112,10 @@ class FileIntake(private val context: Context) {
         private val FILE_EXTENSIONS = listOf(
             ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"
         )
+
         fun formatSize(bytes: Long): String = when {
-            bytes >= 1024 * 1024 -> String.format("%.1f MB", bytes / 1024.0 / 1024.0)
-            bytes >= 1024 -> String.format("%.1f KB", bytes / 1024.0)
+            bytes >= 1024 * 1024 -> String.format(Locale.CHINA,"%.1f MB", bytes / 1024.0 / 1024.0)
+            bytes >= 1024 -> String.format(Locale.CHINA,"%.1f KB", bytes / 1024.0)
             else -> "$bytes B"
         }
     }

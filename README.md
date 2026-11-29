@@ -4,7 +4,8 @@
 
 - 输入：系统文件选择器（PDF / 图片）、其他 App 分享 PDF、粘贴远程 PDF 链接
 - 解析：MinerU 精准 API（Markdown + 图片）或免 Token 的轻量 API
-- 翻译：默认 Index-Translate，也兼容任意 OpenAI Chat Completions 端点
+- 翻译：任意 OpenAI Chat Completions 端点（OpenAI / DeepSeek / vLLM / Ollama / Index-Translate）
+- 对话：OpenAI 兼容或 Anthropic Messages，流式输出、会话历史、可配协议
 - 输出：App 内预览、导出 Markdown / ZIP 到系统「下载/Assey」、系统分享
 - 全程前台服务，锁屏或切后台不中断；进程被杀后重开 App 可续轮询
 
@@ -47,12 +48,12 @@ sdk.dir=D\:\\Softwares\\AndroidSDK
 
 1. 打开 App → 右上角「设置」。
 2. 填入 MinerU Token（可选，但只有精准解析才会返回图片），点「测试 Token 是否有效」。
-3. 翻译服务默认已填好：
-   - Base URL：`https://index-translate.bilibili.com/v1`
-   - 模型：`Index-Translate-35B-A3B`
-   - API Key：留空即使用 `EMPTY`
+3. 翻译服务需自己填（没有内置默认端点）：
+   - Base URL：任意 OpenAI 兼容地址，如 `https://api.openai.com/v1`
+   - 模型：该端点上的模型名，如 `gpt-4o-mini`
+   - API Key：端点不需要鉴权可留空
 4. 回到首页，选择 PDF、分享 PDF 进来，或粘贴 PDF 链接。
-5. 等待解析完成；默认会自动翻译，可在设置里关闭。
+5. 等待解析完成；开启「解析完成后自动翻译」才会自动翻译（翻译服务未配置时跳过）。
 6. 在结果页切换「原文 / 中文译文」，导出或分享。
 
 ### 解析后端规则
@@ -78,8 +79,8 @@ app/src/main/java/io/savant/assey/
 │   ├── TaskRunner.kt            复制 → 解析 → 落盘 → 翻译 流水线
 │   ├── files/FileIntake.kt      content:// 流式复制、大小检查、文件名清洗
 │   ├── parser/                  MinerU 精准 / 轻量实现与工厂
-│   ├── translate/               Index-Translate / OpenAI 兼容实现与工厂
-│   ├── store/                   Settings / Task 持久化、Keystore 加密
+│   ├── translate/               通用 OpenAI 兼容实现（Index-Translate 变体）与工厂
+│   ├── store/                   Settings / Task 持久化、Tink 加密
 │   ├── zip/                     解压（防 Zip Slip）与打包
 │   └── export/                  MediaStore 导出与 FileProvider 分享
 ├── md/                          占位符保护、分块、翻译引擎、预览解析

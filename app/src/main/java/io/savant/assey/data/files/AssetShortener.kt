@@ -20,10 +20,11 @@ object AssetShortener {
     )
 
     /** Markdown 图片：`![alt](path "title")`，path 允许被 `<>` 包住。 */
-    private val MD_IMAGE = Regex("""!\[[^\]]*]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)""")
+    private val MD_IMAGE = Regex("""!\[[^]]*]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)""")
 
     /** 内联 HTML 图片：`<img src="path">`，常见于表格里的图。 */
-    private val HTML_IMAGE = Regex("""<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val HTML_IMAGE =
+        Regex("""<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
     /**
      * @param markdown 解析得到的原文
@@ -68,16 +69,16 @@ object AssetShortener {
         applyRenames(planned.values) { plan -> applied[canonical(plan.file)] = plan.newRelative }
 
         if (applied.isEmpty()) return markdown
-
-        val out = StringBuilder(markdown)
-        resolved.asReversed().forEach { (ref, plan) ->
-            if (plan == null) return@forEach
-            val newPath = applied[canonical(plan.file)] ?: return@forEach
-            if (newPath != plan.oldRelative) {
-                out.replace(ref.range.first, ref.range.last + 1, newPath)
+        return buildString {
+            append(markdown)
+            resolved.asReversed().forEach { (ref, plan) ->
+                if (plan == null) return@forEach
+                val newPath = applied[canonical(plan.file)] ?: return@forEach
+                if (newPath != plan.oldRelative) {
+                    replace(ref.range.first, ref.range.last + 1, newPath)
+                }
             }
         }
-        return out.toString()
     }
 
     // ---------------- 解析与命名 ----------------

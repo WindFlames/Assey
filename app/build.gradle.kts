@@ -44,7 +44,7 @@ android {
 
     defaultConfig {
         applicationId = "io.savant.assey"
-        minSdk = 33
+        minSdk = 35
         targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersionName
@@ -106,6 +106,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.tink.android)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

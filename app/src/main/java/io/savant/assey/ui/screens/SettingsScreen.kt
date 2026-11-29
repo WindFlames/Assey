@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.savant.assey.data.store.SettingsStore
+import io.savant.assey.domain.ChatProtocol
 import io.savant.assey.domain.DownloadMode
 import io.savant.assey.domain.MineruModel
 import io.savant.assey.domain.ParserKind
@@ -79,6 +80,7 @@ fun SettingsScreen(
     var apiKey by rememberSaveable { mutableStateOf(settings.translatorApiKey) }
     var chatBaseUrl by rememberSaveable { mutableStateOf(settings.chatBaseUrl) }
     var chatModel by rememberSaveable { mutableStateOf(settings.chatModel) }
+    var chatProtocol by rememberSaveable { mutableStateOf(settings.chatProtocol) }
     var chatApiKey by rememberSaveable { mutableStateOf(settings.chatApiKey) }
     var chatPrompt by rememberSaveable { mutableStateOf(settings.chatSystemPrompt) }
     var tokenVisible by rememberSaveable { mutableStateOf(false) }
@@ -103,11 +105,12 @@ fun SettingsScreen(
                 enableFormula = formula,
                 enableTable = table,
                 autoTranslate = autoTranslate,
-                translatorBaseUrl = baseUrl.trim().ifBlank { Settings.DEFAULT_TRANSLATOR_BASE },
-                translatorModel = translatorModel.trim().ifBlank { Settings.DEFAULT_TRANSLATOR_MODEL },
+                translatorBaseUrl = baseUrl.trim(),
+                translatorModel = translatorModel.trim(),
                 translatorApiKey = apiKey.trim(),
-                chatBaseUrl = chatBaseUrl.trim().ifBlank { Settings.DEFAULT_CHAT_BASE },
-                chatModel = chatModel.trim().ifBlank { Settings.DEFAULT_CHAT_MODEL },
+                chatBaseUrl = chatBaseUrl.trim(),
+                chatModel = chatModel.trim(),
+                chatProtocol = chatProtocol,
                 chatApiKey = chatApiKey.trim(),
                 chatSystemPrompt = chatPrompt
             )
@@ -274,29 +277,20 @@ fun SettingsScreen(
             }
 
             // 翻译服务
-            SettingsCard("翻译服务", "默认 Index-Translate；也可填任意 OpenAI 兼容端点") {
+            SettingsCard("翻译服务", "任意 OpenAI 兼容端点，填地址与模型名即可") {
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
                     label = { Text("Base URL") },
-                    placeholder = { Text(Settings.DEFAULT_TRANSLATOR_BASE) },
+                    placeholder = { Text("https://api.example.com/v1") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("模型", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Settings.TRANSLATOR_MODELS.forEach { item ->
-                        FilterChip(
-                            selected = translatorModel == item,
-                            onClick = { translatorModel = item },
-                            label = { Text(item.removePrefix("Index-Translate-"), fontSize = 12.sp) }
-                        )
-                    }
-                }
                 OutlinedTextField(
                     value = translatorModel,
                     onValueChange = { translatorModel = it },
                     label = { Text("模型名") },
+                    placeholder = { Text("gpt-4o-mini / deepseek-chat / qwen-plus …") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -315,12 +309,12 @@ fun SettingsScreen(
                             )
                         }
                     },
-                    supportingText = { Text("留空时使用 EMPTY（Index-Translate 免 Token）") },
+                    supportingText = { Text("端点不需要鉴权时留空") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedButton(
                     onClick = { controller.testTranslator(baseUrl, translatorModel, apiKey) },
-                    enabled = !busy
+                    enabled = !busy && baseUrl.isNotBlank() && translatorModel.isNotBlank()
                 ) {
                     if (busy) {
                         CircularProgressIndicator(
@@ -334,30 +328,38 @@ fun SettingsScreen(
             }
 
             // 对话服务
-            SettingsCard("对话（Chat）", "任意 OpenAI 兼容端点；Key 留空则复用上面的翻译 Key") {
-                OutlinedTextField(
-                    value = chatBaseUrl,
-                    onValueChange = { chatBaseUrl = it },
-                    label = { Text("Base URL") },
-                    placeholder = { Text(Settings.DEFAULT_CHAT_BASE) },
-                    singleLine = true,
-                    supportingText = { Text("会拼上 /chat/completions；填到 /v1 为止即可") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("模型", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsCard("对话（Chat）", "OpenAI 兼容或 Anthropic Messages；Key 留空则复用翻译 Key") {
+                Text("协议", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Settings.CHAT_MODELS.forEach { item ->
+                    ChatProtocol.entries.forEach { item ->
                         FilterChip(
-                            selected = chatModel == item,
-                            onClick = { chatModel = item },
-                            label = { Text(item, fontSize = 12.sp) }
+                            selected = chatProtocol == item,
+                            onClick = { chatProtocol = item },
+                            label = { Text(item.label, fontSize = 12.sp) }
                         )
                     }
                 }
                 OutlinedTextField(
+                    value = chatBaseUrl,
+                    onValueChange = { chatBaseUrl = it },
+                    label = { Text("Base URL") },
+                    placeholder = { Text("https://api.example.com/v1") },
+                    singleLine = true,
+                    supportingText = {
+                        Text(
+                            when (chatProtocol) {
+                                ChatProtocol.ANTHROPIC -> "会拼上 /v1/messages（填到 /v1 或根地址都行）"
+                                else -> "会拼上 /chat/completions；填到 /v1 为止即可"
+                            }
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
                     value = chatModel,
                     onValueChange = { chatModel = it },
                     label = { Text("模型名") },
+                    placeholder = { Text("gpt-4o-mini / claude-sonnet-4-5 …") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

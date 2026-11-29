@@ -34,7 +34,7 @@ class AppContainer(context: Context) {
 
     /** 所有后端的统一出口：请求构造、鉴权、超时、进度、错误映射都在这层。 */
     val apiClient = ApiClient(http)
-    private val secureStore = SecureStore()
+    private val secureStore = SecureStore(appContext)
 
     val settings = SettingsStore(appContext, secureStore)
 
@@ -71,7 +71,7 @@ class AppContainer(context: Context) {
     val translatorFactory = TranslatorFactory(apiClient) { settings.snapshot() }
 
     /**
-     * 对话：SSE 流式客户端 + JSON 会话存储。
+     * 对话：协议中间层（OpenAI Chat Completions / Anthropic Messages）+ JSON 会话存储。
      * 都是 lazy —— ChatStore 首次访问会读 sessions.json，没必要让每个冷启动都付这份 IO。
      */
     val chatApi by lazy { ChatApi(apiClient) }
