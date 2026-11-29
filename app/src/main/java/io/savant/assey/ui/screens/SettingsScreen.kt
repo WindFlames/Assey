@@ -56,14 +56,14 @@ import io.savant.assey.domain.DownloadMode
 import io.savant.assey.domain.MineruModel
 import io.savant.assey.domain.ParserKind
 import io.savant.assey.domain.Settings
-import io.savant.assey.ui.AppController
+import io.savant.assey.ui.AppViewModel
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: Settings,
-    controller: AppController,
+    controller: AppViewModel,
     snackbarHost: SnackbarHostState
 ) {
     var token by rememberSaveable { mutableStateOf(settings.mineruToken) }

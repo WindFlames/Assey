@@ -1,47 +1,60 @@
 package io.savant.assey.ui
 
-import io.savant.assey.AppContainer
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
 import io.savant.assey.core.userMessage
+import io.savant.assey.data.chat.ChatApi
+import io.savant.assey.data.chat.ChatStore
+import io.savant.assey.data.store.SettingsStore
 import io.savant.assey.domain.ChatMessage
 import io.savant.assey.domain.ChatRequest
 import io.savant.assey.domain.ChatRole
 import io.savant.assey.domain.ChatSession
 import io.savant.assey.domain.Settings
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.UUID
+import javax.inject.Inject
 
 /**
  * 对话的状态与副作用。
  *
  * 和任务链路不同，这里所有事都在主进程内存里完成：消息先写进 [ChatStore] 的 StateFlow
  * （UI 立刻能看到），流式增量不断覆盖最后一条 assistant 消息，落盘交给 store 去抖。
+ *
+ * ViewModel 销毁时把还没落盘的增量刷一次，避免刚生成的内容随 Activity 一起消失。
  */
-class ChatController(private val container: AppContainer) {
+@HiltViewModel
+class ChatViewModel @Inject constructor(
+    private val store: ChatStore,
+    private val api: ChatApi,
+    private val settingsStore: SettingsStore
+) : ViewModel() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val store = container.chatStore
-    private val api = container.chatApi
+    val sessions: StateFlow<List<ChatSession>> = store.sessions
 
-    val sessions = store.sessions
-    val activeId = MutableStateFlow<String?>(null)
-    val streaming = MutableStateFlow(false)
-    val toast = MutableStateFlow<String?>(null)
+    private val _activeId = MutableStateFlow<String?>(null)
+    val activeId: StateFlow<String?> = _activeId.asStateFlow()
+
+    private val _streaming = MutableStateFlow(false)
+    val streaming: StateFlow<Boolean> = _streaming.asStateFlow()
+
+    private val _toast = MutableStateFlow<String?>(null)
+    val toast: StateFlow<String?> = _toast.asStateFlow()
 
     private var job: Job? = null
 
-    private val active: ChatSession? get() = activeId.value?.let { store.get(it) }
+    private val active: ChatSession? get() = _activeId.value?.let { store.get(it) }
 
     fun open(id: String) {
-        if (id == activeId.value) return
+        if (id == _activeId.value) return
         stop()
-        activeId.value = id
+        _activeId.value = id
     }
 
     /**
@@ -50,9 +63,9 @@ class ChatController(private val container: AppContainer) {
      * 免得每次点进来都多出一个空的「新对话」。
      */
     fun ensureVisible() {
-        val current = activeId.value
+        val current = _activeId.value
         if (current != null && store.get(current) != null) return
-        activeId.value = sessions.value.firstOrNull()?.id
+        _activeId.value = sessions.value.firstOrNull()?.id
     }
 
     fun newSession() {
@@ -65,22 +78,22 @@ class ChatController(private val container: AppContainer) {
             updatedAt = now
         )
         store.upsert(session)
-        activeId.value = session.id
+        _activeId.value = session.id
     }
 
     fun delete(id: String) {
-        if (id == activeId.value) stop()
+        if (id == _activeId.value) stop()
         store.delete(id)
-        if (id == activeId.value) activeId.value = sessions.value.firstOrNull()?.id
+        if (id == _activeId.value) _activeId.value = sessions.value.firstOrNull()?.id
     }
 
     fun consumeToast() {
-        toast.value = null
+        _toast.value = null
     }
 
     fun send(text: String) {
         val content = text.trim()
-        if (content.isEmpty() || streaming.value) return
+        if (content.isEmpty() || _streaming.value) return
         val session = ensureSession()
         val now = System.currentTimeMillis()
         val user = ChatMessage(
@@ -102,7 +115,7 @@ class ChatController(private val container: AppContainer) {
     /** 重新生成：丢掉末尾的 assistant 消息，用已有上下文再请求一次。 */
     fun regenerate() {
         val session = active ?: return
-        if (streaming.value) return
+        if (_streaming.value) return
         val kept = session.messages.dropLastWhile { !it.isUser }
         if (kept.isEmpty() || !kept.last().isUser) return
         store.mutate(session.id) { it.copy(messages = kept) }
@@ -112,11 +125,16 @@ class ChatController(private val container: AppContainer) {
     fun stop() {
         job?.cancel()
         job = null
-        streaming.value = false
+        _streaming.value = false
     }
 
     /** 页面销毁时把未落盘的增量写下去。 */
     fun flush() = store.flush()
+
+    override fun onCleared() {
+        stop()
+        store.flush()
+    }
 
     private fun runStream(sessionId: String, history: List<ChatMessage>) {
         val placeholder = ChatMessage(
@@ -127,7 +145,7 @@ class ChatController(private val container: AppContainer) {
         )
         store.mutate(sessionId) { it.copy(messages = it.messages + placeholder) }
 
-        val settings = container.settings.snapshot()
+        val settings = settingsStore.snapshot()
         if (!settings.chatReady) {
             // 没配端点就不发请求，直接在占位气泡里说清楚去哪儿配
             val message = "对话服务未配置：请到设置页填写 Base URL 与模型名"
@@ -138,15 +156,15 @@ class ChatController(private val container: AppContainer) {
                     }
                 )
             }
-            toast.value = message
+            _toast.value = message
             store.flush()
             return
         }
         // 只带最近若干条，长对话不至于把上下文窗口一次打满
         val context = history.filterNot { it.error }.takeLast(MAX_CONTEXT_MESSAGES)
 
-        streaming.value = true
-        job = scope.launch {
+        _streaming.value = true
+        job = viewModelScope.launch {
             try {
                 api.stream(settings.toChatRequest(context)) { delta ->
                     store.mutate(sessionId) { session ->
@@ -172,9 +190,9 @@ class ChatController(private val container: AppContainer) {
                         }
                     )
                 }
-                toast.value = message
+                _toast.value = message
             } finally {
-                streaming.value = false
+                _streaming.value = false
                 job = null
                 store.flush()
             }
@@ -207,7 +225,7 @@ class ChatController(private val container: AppContainer) {
             updatedAt = now
         )
         store.upsert(session)
-        activeId.value = session.id
+        _activeId.value = session.id
         return session
     }
 

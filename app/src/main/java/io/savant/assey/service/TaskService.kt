@@ -7,8 +7,9 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import io.savant.assey.AsseyApp
+import dagger.hilt.android.AndroidEntryPoint
 import io.savant.assey.data.TaskRunner
+import io.savant.assey.data.model.TaskModel
 import io.savant.assey.domain.TaskStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,14 +18,22 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /**
  * 前台服务承载真正的解析/翻译流水线：
  *  - dataSync 类型，锁屏/切后台继续跑
  *  - 通知栏实时进度 + 取消
- *  - 进程被杀后由 AppContainer 重新拉起并续轮询
+ *  - 进程被杀后由 TaskActions 重新拉起并续轮询
  */
+@AndroidEntryPoint
 class TaskService : Service() {
+
+    @Inject
+    lateinit var taskModel: TaskModel
+
+    @Inject
+    lateinit var runner: TaskRunner
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var workJob: Job? = null
@@ -32,8 +41,6 @@ class TaskService : Service() {
     private var foregroundStarted = false
     private var activeTaskId: String? = null
     private var runGeneration = 0L
-
-    private val container get() = (application as AsseyApp).container
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -58,7 +65,7 @@ class TaskService : Service() {
             TaskRunner.Mode.valueOf(intent.getStringExtra(EXTRA_MODE) ?: TaskRunner.Mode.PARSE.name)
         }.getOrDefault(TaskRunner.Mode.PARSE)
 
-        val task = container.taskModel.get(taskId)
+        val task = taskModel.get(taskId)
         val notification = if (task != null) {
             Notifications.build(this, task)
         } else {
@@ -74,7 +81,7 @@ class TaskService : Service() {
             foregroundStarted = true
         } catch (e: Exception) {
             // Android 12+ 后台启动前台服务受限：直接把任务标记为失败，避免静默卡死
-            container.taskModel.update(taskId, forcePersist = true) {
+            taskModel.update(taskId, forcePersist = true) {
                 it.copy(
                     status = TaskStatus.FAILED,
                     stageLabel = "无法启动后台任务",
@@ -93,7 +100,7 @@ class TaskService : Service() {
 
         workJob = scope.launch {
             try {
-                container.runner.run(taskId, mode)
+                runner.run(taskId, mode)
             } finally {
                 // 只有最新一次启动才能收尾，避免旧任务（或同一任务的重试）杀掉新任务
                 if (generation == runGeneration) {
@@ -105,7 +112,7 @@ class TaskService : Service() {
 
         notifyJob = scope.launch {
             var lastUpdate = 0L
-            container.taskModel.tasks.collectLatest { list ->
+            taskModel.tasks.collectLatest { list ->
                 val current = list.firstOrNull { it.id == taskId } ?: return@collectLatest
                 val now = System.currentTimeMillis()
                 if (now - lastUpdate >= 500 || current.status.isTerminal) {

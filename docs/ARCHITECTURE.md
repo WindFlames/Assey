@@ -24,18 +24,19 @@ Assey 是一个个人自用的单文档工具：**PDF → Markdown → 中文**�
 ```
 ┌─────────────────────────────────────────────┐
 │ UI（Compose）                                │
-│ MainActivity / AsseyRoot / Home / Task /     │
-│ Settings / MarkdownView                     │
+│ MainActivity / AsseyRoot（NavHost）/ Home /   │
+│ Task / Settings / Chat / Markdown 渲染       │
 └───────────────────┬─────────────────────────┘
-                    │ 只读 StateFlow + 调 Controller
+                    │ 只读 StateFlow + 调 ViewModel
 ┌───────────────────▼─────────────────────────┐
-│ AppController                                │
-│ 导航、导入、导出、测试 Token/翻译、提示         │
+│ ViewModel（Hilt 注入）                        │
+│ AppViewModel：导航、导入、导出、测试、提示      │
+│ ChatViewModel：会话与流式输出                  │
 └───────────────────┬─────────────────────────┘
                     │
 ┌───────────────────▼─────────────────────────┐
-│ AppContainer（手动 DI 单例）                  │
-│ SettingsStore / TaskStore / Exporter /       │
+│ Hilt 单例（di/AppModule）                     │
+│ SettingsStore / TaskStore / TaskActions /    │
 │ ParserFactory / TranslatorFactory / TaskRunner│
 └───────────────────┬─────────────────────────┘
                     │
@@ -59,13 +60,15 @@ Assey 是一个个人自用的单文档工具：**PDF → Markdown → 中文**�
 
 | 决策 | 理由 |
 | --- | --- |
-| 单 Activity + 手写路由 | 只有 3 个页面，省掉 Navigation 依赖与参数序列化 |
-| 手动 DI（AppContainer） | 依赖少，避免 Hilt/KSP 带来的构建复杂度 |
+| 单 Activity + 类型化路由（Navigation Compose） | 4 个目的地集中在 `AsseyRoot` 的 `NavHost` 里声明；`task/{taskId}` 用 `navArgument` 约束类型，返回栈与进程重建恢复都交给 NavController |
+| Hilt + KSP（`di/AppModule`） | 依赖图写在构造签名里，缺依赖编译期就报错；`TaskService` 也能直接注入 `TaskRunner`，不必再伸手去 Application 里掏容器 |
+| ViewModel 持有 UI 状态 | 旋转屏幕不再依赖「Activity 重建时把路由存进 Bundle」这类手工接力；协程跟随 `viewModelScope` 自动取消 |
 | StateFlow + JSON 文件持久化 | 任务数量少，不需要 Room；400ms 节流原子写足够 |
 | 前台服务承载流水线 | Activity 销毁不影响任务，通知栏可取消 |
 | 后端接口 + 工厂 | 后端专有参数（`batch_id`、`chat_template_kwargs`）不进入领域模型和 UI |
 | 翻译引擎与 HTTP 解耦 | 保护/分块/校验可用纯 JVM 单测覆盖，不依赖 Android |
-| 手写 Markdown 渲染 | 论文常见结构有限，避免引入 Markwon 及其依赖 |
+| Markdown 交给 huarangmeng 引擎 | CommonMark 0.31.2 全量 + GFM + 代码高亮 + LaTeX + 流式增量，自研那套只能覆盖论文常见结构；`MarkdownDocument` / `MarkdownBubble` 两个出口分别管整页与气泡 |
+| 图片只读落盘副本 | 解析结果的图片就在任务目录里，`BitmapFactory` 采样解码即可，不引入图片缓存层，也不加载外链图片 |
 
 ## 3. 关键数据模型
 
@@ -98,7 +101,7 @@ DRAFT
 ### 本地文件 / 分享
 
 1. `MainActivity` 处理 `ACTION_SEND` / `ACTION_VIEW`，取出 `Uri`。
-2. `AppController.importUri` / `importUris`（文件选择器支持多选）：
+2. `AppViewModel.importUri` / `importUris`（文件选择器支持多选）：
    - 尝试 `takePersistableUriPermission`，保证后台服务仍能读。
    - 读取文件名、MIME、大小；**超过 20MB 直接拒绝，不复制、不上传**。
    - 重复判定：同一文档 URI，或「文件名 + 大小」一致的任务已存在时**不解析**，提示并跳到已有任务；
@@ -154,7 +157,7 @@ UI 只展示 `userMessage()`，不解析后端原始 JSON。
 
 `TaskStore` 会把任务元数据持久化到 JSON（节流 + 临时文件原子替换）。
 
-App 启动时 `AppContainer.recoverInterruptedTasks()`：
+App 启动时 `TaskActions.recoverInterrupted()`（`AppViewModel` 初始化与 `MainActivity` 处理外部 Intent 前都会调用，进程内只执行一次）：
 
 | 任务状态 | 条件 | 动作 |
 | --- | --- | --- |
@@ -332,9 +335,9 @@ chunks.joinToString("") { it.text + it.joiner } == source
 | --- | --- | --- |
 | 单任务 | 导入新任务会取消旧任务 | 需要批量时改成任务队列 + 多通知 |
 | JSON 持久化 | 任务多时全量读写 | 任务数上百时换 Room |
-| 手写路由 | 无深层链接栈 | 页面变多时换 Navigation |
-| 手写 Markdown 渲染 | 不支持全部 CommonMark | 需要脚注/任务列表/复杂嵌套时换 Markwon |
-| 公式等宽展示 | 不做 KaTeX 排版 | 需要出版级公式时接 WebView/KaTeX |
+| 无深层链接 | 只能从 App 内进入页面 | 需要分享/外链直达时给 NavHost 加 deepLinks |
+| Markdown 引擎拉高工具链 | 库用 Kotlin 2.4.21 编译，项目必须跟到 2.4.21 + KSP 2.3.14 | 依赖回落时必须整体降版本，不能只降其中一个 |
+| 图表渲染用不熟 | 引擎自带 Mermaid/PlantUML，体积偏大 | 包体敏感时可排除 `diagram-render` |
 | 翻译按空行分块 | 极端长表格可能被拆 | 可改成按 AST 分块 |
 | 无多语言 | 只有中文 UI | 需要英文 UI 时抽 strings |
 | 无账号 | Token 只在本机 | 需要多设备时加同步服务 |

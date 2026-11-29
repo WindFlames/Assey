@@ -6,6 +6,9 @@ plugins {
     // JSON 全部交给 kotlinx.serialization：序列化器在编译期生成，
     // 运行时不需要反射查类，R8 也就没有「keep 不到就崩」的隐患。
     alias(libs.plugins.kotlin.serialization)
+    // Hilt 的注解处理器走 KSP：AGP 9 用内置 Kotlin 编译，没有 kapt 的生存空间
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
 }
 
 // CI 打 tag 时用 -PappVersionName=1.2.3 -PappVersionCode=42 覆盖；本地构建用默认值。
@@ -103,11 +106,18 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.tink.android)
+    // Markdown 渲染交给 huarangmeng：CommonMark 全量 + GFM + 代码高亮 + LaTeX + 流式
+    implementation(libs.markdown.renderer)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

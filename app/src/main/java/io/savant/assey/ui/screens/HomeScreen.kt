@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,8 +23,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Settings
@@ -32,11 +35,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -46,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,7 +71,7 @@ import io.savant.assey.domain.ParserKind
 import io.savant.assey.domain.Settings
 import io.savant.assey.domain.TaskRecord
 import io.savant.assey.domain.TaskStatus
-import io.savant.assey.ui.AppController
+import io.savant.assey.ui.AppViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -75,16 +81,18 @@ import java.util.Locale
 fun HomeScreen(
     tasks: List<TaskRecord>,
     settings: Settings,
-    controller: AppController,
+    controller: AppViewModel,
     snackbarHost: SnackbarHostState
 ) {
     var url by rememberSaveable { mutableStateOf("") }
+    var showSheet by rememberSaveable { mutableStateOf(false) }
     var showOptions by rememberSaveable { mutableStateOf(false) }
     var model by rememberSaveable { mutableStateOf(settings.defaultModel) }
     var pageRanges by rememberSaveable { mutableStateOf("") }
     var ocr by rememberSaveable { mutableStateOf(settings.isOcr) }
     var formula by rememberSaveable { mutableStateOf(settings.enableFormula) }
     var table by rememberSaveable { mutableStateOf(settings.enableTable) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     fun options() = ParseOptions(
         model = model,
@@ -130,46 +138,21 @@ fun HomeScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHost) }
+        snackbarHost = { SnackbarHost(snackbarHost) },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { showSheet = true }) {
+                Icon(Icons.Default.Add, contentDescription = "导入文档")
+            }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item { IntroCard(settings) }
-
-            item {
-                ImportCard(
-                    url = url,
-                    onUrlChange = { url = it },
-                    onPickPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
-                    onPickImage = { imagePicker.launch(arrayOf("image/*")) },
-                    onSubmitUrl = {
-                        controller.importUrl(url, options())
-                        url = ""
-                    }
-                )
-            }
-
-            item {
-                OptionsCard(
-                    expanded = showOptions,
-                    onToggle = { showOptions = !showOptions },
-                    model = model,
-                    onModelChange = { model = it },
-                    pageRanges = pageRanges,
-                    onPageRangesChange = { pageRanges = it },
-                    ocr = ocr,
-                    onOcrChange = { ocr = it },
-                    formula = formula,
-                    onFormulaChange = { formula = it },
-                    table = table,
-                    onTableChange = { table = it }
-                )
-            }
 
             item {
                 Row(
@@ -202,7 +185,7 @@ fun HomeScreen(
                             Text("还没有任务", fontWeight = FontWeight.Medium)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "选择 PDF、从其他 App 分享进来，或粘贴链接开始解析",
+                                "点右下角的 + 选择 PDF 或图片，也可以粘贴远程链接开始解析",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -214,6 +197,44 @@ fun HomeScreen(
                     TaskCard(task) { controller.openTask(task.id) }
                 }
             }
+        }
+    }
+
+    if (showSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            sheetState = sheetState
+        ) {
+            ImportSheet(
+                url = url,
+                onUrlChange = { url = it },
+                // 先收起 sheet 再拉起系统选择器，返回时不会看到半截面板
+                onPickPdf = {
+                    showSheet = false
+                    pdfPicker.launch(arrayOf("application/pdf"))
+                },
+                onPickImage = {
+                    showSheet = false
+                    imagePicker.launch(arrayOf("image/*"))
+                },
+                onSubmitUrl = {
+                    controller.importUrl(url, options())
+                    url = ""
+                    showSheet = false
+                },
+                optionsExpanded = showOptions,
+                onToggleOptions = { showOptions = !showOptions },
+                model = model,
+                onModelChange = { model = it },
+                pageRanges = pageRanges,
+                onPageRangesChange = { pageRanges = it },
+                ocr = ocr,
+                onOcrChange = { ocr = it },
+                formula = formula,
+                onFormulaChange = { formula = it },
+                table = table,
+                onTableChange = { table = it }
+            )
         }
     }
 }
@@ -267,66 +288,114 @@ private fun IntroCard(settings: Settings) {
 }
 
 @Composable
-private fun ImportCard(
+private fun ImportSheet(
     url: String,
     onUrlChange: (String) -> Unit,
     onPickPdf: () -> Unit,
     onPickImage: () -> Unit,
-    onSubmitUrl: () -> Unit
+    onSubmitUrl: () -> Unit,
+    optionsExpanded: Boolean,
+    onToggleOptions: () -> Unit,
+    model: MineruModel,
+    onModelChange: (MineruModel) -> Unit,
+    pageRanges: String,
+    onPageRangesChange: (String) -> Unit,
+    ocr: Boolean,
+    onOcrChange: (Boolean) -> Unit,
+    formula: Boolean,
+    onFormulaChange: (Boolean) -> Unit,
+    table: Boolean,
+    onTableChange: (Boolean) -> Unit
 ) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("导入文档", style = MaterialTheme.typography.titleMedium)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            "导入文档",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            "PDF、图片都可以多选；已在列表里的同名文件会自动跳过，不重复消耗解析额度。",
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = onPickPdf,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("选择 PDF")
-                }
-                OutlinedButton(
-                    onClick = onPickImage,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("选择图片")
-                }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onPickPdf,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+            ) {
+                Icon(
+                    Icons.Default.PictureAsPdf,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("选择 PDF")
             }
-            Text(
-                "都可以多选；已在列表里的同名文件会自动跳过，不重复消耗解析额度。",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            HorizontalDivider()
-
-            OutlinedTextField(
-                value = url,
-                onValueChange = onUrlChange,
-                label = { Text("或粘贴远程 PDF 链接") },
-                placeholder = { Text("https://example.com/paper.pdf") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onSubmitUrl, enabled = url.isNotBlank()) {
-                    Text("解析链接")
-                }
+            OutlinedButton(
+                onClick = onPickImage,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+            ) {
+                Icon(
+                    Icons.Default.Image,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("选择图片")
             }
         }
+
+        HorizontalDivider(Modifier.padding(vertical = 2.dp))
+
+        OutlinedTextField(
+            value = url,
+            onValueChange = onUrlChange,
+            label = { Text("或粘贴远程 PDF 链接") },
+            placeholder = { Text("https://example.com/paper.pdf") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onSubmitUrl, enabled = url.isNotBlank()) {
+                Text("解析链接")
+            }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 2.dp))
+
+        OptionsSection(
+            expanded = optionsExpanded,
+            onToggle = onToggleOptions,
+            model = model,
+            onModelChange = onModelChange,
+            pageRanges = pageRanges,
+            onPageRangesChange = onPageRangesChange,
+            ocr = ocr,
+            onOcrChange = onOcrChange,
+            formula = formula,
+            onFormulaChange = onFormulaChange,
+            table = table,
+            onTableChange = onTableChange
+        )
     }
 }
 
 @Composable
-private fun OptionsCard(
+private fun OptionsSection(
     expanded: Boolean,
     onToggle: () -> Unit,
     model: MineruModel,
@@ -340,53 +409,51 @@ private fun OptionsCard(
     table: Boolean,
     onTableChange: (Boolean) -> Unit
 ) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("解析选项", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "默认：${model.label} · 公式${if (formula) "开" else "关"} · 表格${if (table) "开" else "关"}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                TextButton(onClick = onToggle) {
-                    Text(if (expanded) "收起" else "展开")
-                }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("解析选项", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "默认：${model.label} · 公式${if (formula) "开" else "关"} · 表格${if (table) "开" else "关"}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
+            TextButton(onClick = onToggle) {
+                Text(if (expanded) "收起" else "展开")
+            }
+        }
 
-            AnimatedVisibility(visible = expanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Spacer(Modifier.height(4.dp))
-                    Text("模型", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        MineruModel.entries.forEach { item ->
-                            FilterChip(
-                                selected = model == item,
-                                onClick = { onModelChange(item) },
-                                label = { Text(item.label, fontSize = 12.sp) }
-                            )
-                        }
+        AnimatedVisibility(visible = expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(Modifier.height(4.dp))
+                Text("模型", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MineruModel.entries.forEach { item ->
+                        FilterChip(
+                            selected = model == item,
+                            onClick = { onModelChange(item) },
+                            label = { Text(item.label, fontSize = 12.sp) }
+                        )
                     }
-                    OutlinedTextField(
-                        value = pageRanges,
-                        onValueChange = onPageRangesChange,
-                        label = { Text("页码范围（可选）") },
-                        placeholder = { Text("1-10 或 2,4-6") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    SwitchRow("OCR 识别", "电子版论文通常不需要开启", ocr, onOcrChange)
-                    SwitchRow("公式识别", "保留 LaTeX 公式", formula, onFormulaChange)
-                    SwitchRow("表格识别", "保留 Markdown 表格", table, onTableChange)
                 }
+                OutlinedTextField(
+                    value = pageRanges,
+                    onValueChange = onPageRangesChange,
+                    label = { Text("页码范围（可选）") },
+                    placeholder = { Text("1-10 或 2,4-6") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                SwitchRow("OCR 识别", "电子版论文通常不需要开启", ocr, onOcrChange)
+                SwitchRow("公式识别", "保留 LaTeX 公式", formula, onFormulaChange)
+                SwitchRow("表格识别", "保留 Markdown 表格", table, onTableChange)
             }
         }
     }

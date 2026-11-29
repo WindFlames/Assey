@@ -62,9 +62,9 @@ import io.savant.assey.data.files.FileIntake
 import io.savant.assey.domain.TaskRecord
 import io.savant.assey.domain.TaskStatus
 import io.savant.assey.domain.TranslateStatus
-import io.savant.assey.ui.AppController
+import io.savant.assey.ui.AppViewModel
 import io.savant.assey.ui.PublicationState
-import io.savant.assey.ui.components.MarkdownView
+import io.savant.assey.ui.components.MarkdownDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -73,7 +73,7 @@ import java.io.File
 @Composable
 fun TaskScreen(
     task: TaskRecord?,
-    controller: AppController,
+    controller: AppViewModel,
     snackbarHost: SnackbarHostState
 ) {
     var tab by rememberSaveable(task?.id) { mutableIntStateOf(0) }
@@ -154,7 +154,7 @@ fun TaskScreen(
 }
 
 @Composable
-private fun RunningContent(task: TaskRecord, controller: AppController) {
+private fun RunningContent(task: TaskRecord, controller: AppViewModel) {
     val fraction = task.progressFraction
     Column(
         Modifier
@@ -248,7 +248,7 @@ private fun RunningContent(task: TaskRecord, controller: AppController) {
 }
 
 @Composable
-private fun FailedContent(task: TaskRecord, controller: AppController) {
+private fun FailedContent(task: TaskRecord, controller: AppViewModel) {
     Column(
         Modifier
             .fillMaxSize()
@@ -294,7 +294,7 @@ private fun FailedContent(task: TaskRecord, controller: AppController) {
 }
 
 @Composable
-private fun CanceledContent(task: TaskRecord, controller: AppController) {
+private fun CanceledContent(task: TaskRecord, controller: AppViewModel) {
     Column(
         Modifier
             .fillMaxSize()
@@ -312,7 +312,7 @@ private fun CanceledContent(task: TaskRecord, controller: AppController) {
 @Composable
 private fun ColumnScope.DoneContent(
     task: TaskRecord,
-    controller: AppController,
+    controller: AppViewModel,
     tab: Int,
     publication: PublicationState,
     onTabChange: (Int) -> Unit
@@ -419,7 +419,7 @@ private fun ColumnScope.DoneContent(
             contentAlignment = Alignment.Center
         ) { CircularProgressIndicator() }
 
-        else -> MarkdownView(
+        else -> MarkdownDocument(
             markdown = markdown.orEmpty(),
             assetsDir = task.assetsPath?.let(::File),
             modifier = Modifier.weight(1f)
@@ -428,7 +428,7 @@ private fun ColumnScope.DoneContent(
 }
 
 @Composable
-private fun MissingPublishedCard(task: TaskRecord, controller: AppController) {
+private fun MissingPublishedCard(task: TaskRecord, controller: AppViewModel) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer
@@ -462,7 +462,7 @@ private fun publishedLabel(path: String?): String =
     "下载/" + path.orEmpty().removePrefix("Download/").trimEnd('/')
 
 @Composable
-private fun ActionRow(task: TaskRecord, controller: AppController, translated: Boolean) {
+private fun ActionRow(task: TaskRecord, controller: AppViewModel, translated: Boolean) {
     Row(
         Modifier
             .fillMaxWidth()

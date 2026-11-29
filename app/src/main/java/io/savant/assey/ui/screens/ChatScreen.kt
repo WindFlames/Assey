@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -69,20 +68,20 @@ import androidx.compose.ui.unit.sp
 import io.savant.assey.domain.ChatMessage
 import io.savant.assey.domain.ChatSession
 import io.savant.assey.domain.Settings
-import io.savant.assey.ui.ChatController
-import io.savant.assey.ui.components.MarkdownBlockColumn
+import io.savant.assey.ui.ChatViewModel
+import io.savant.assey.ui.components.MarkdownBubble
 import kotlinx.coroutines.launch
 
 /**
  * 对话页：单会话视图 + 底部输入栏，历史会话放在底部抽屉里。
  *
- * 渲染上有个取舍：assistant 的消息走 [MarkdownBlockColumn]（代码块/列表/表格都能显示），
+ * 渲染上有个取舍：assistant 的消息走 [MarkdownBubble]（CommonMark + GFM 全量，流式增量解析），
  * user 的消息直接按纯文本显示——用户输入的 Markdown 记号和气泡背景混在一起反而难看。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
-    chat: ChatController,
+    chat: ChatViewModel,
     settings: Settings,
     snackbarHost: SnackbarHostState,
     onBack: () -> Unit
@@ -180,6 +179,7 @@ fun ChatScreen(
                     items(session.messages, key = { it.id }) { message ->
                         MessageBubble(
                             message = message,
+                            streaming = streaming && message.id == session.messages.last().id,
                             onCopy = { copy(message.content) },
                             onRetry = { chat.regenerate() }
                         )
@@ -241,6 +241,7 @@ fun ChatScreen(
 @Composable
 private fun MessageBubble(
     message: ChatMessage,
+    streaming: Boolean,
     onCopy: () -> Unit,
     onRetry: () -> Unit
 ) {
@@ -271,13 +272,12 @@ private fun MessageBubble(
             shape = RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp),
             modifier = Modifier.widthIn(max = 640.dp)
         ) {
-            SelectionContainer {
-                Box(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
-                    if (message.content.isBlank()) {
-                        Text("…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        MarkdownBlockColumn(message.content)
-                    }
+            // 选区由 Markdown 引擎自己管（跨块选择 + 系统复制菜单），不再套 SelectionContainer
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                if (message.content.isBlank()) {
+                    Text("…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    MarkdownBubble(message.content, streaming = streaming)
                 }
             }
         }

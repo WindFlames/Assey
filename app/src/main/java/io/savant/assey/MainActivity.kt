@@ -10,14 +10,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
-import io.savant.assey.ui.AppController
+import dagger.hilt.android.AndroidEntryPoint
+import io.savant.assey.ui.AppViewModel
 import io.savant.assey.ui.AsseyRoot
 import io.savant.assey.ui.theme.AsseyTheme
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    private lateinit var controller: AppController
+    /**
+     * Activity 级 ViewModel：Intent 里带进来的分享/打开动作也要走它，
+     * 所以在 onCreate 就取出来，再传给 Compose 树，避免同一个逻辑被创建两份。
+     */
+    private val viewModel: AppViewModel by viewModels()
 
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -26,19 +33,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val app = application as AsseyApp
-        controller = AppController(app.container)
-        savedInstanceState?.getString(KEY_ROUTE)?.let { controller.route.value = it }
-
-        // 先恢复未完成任务，再处理分享/打开意图，避免把刚导入的任务误判为中断
-        app.container.recoverInterruptedTasks()
-
         setContent {
             AsseyTheme {
-                AsseyRoot(controller)
+                AsseyRoot(viewModel)
             }
         }
 
+        // 先恢复未完成任务，再处理分享/打开意图，避免把刚导入的任务误判为中断
+        viewModel.ensureStarted()
+
+        // 路由由 SavedStateHandle 自己恢复；只有首次创建才处理外部 Intent
         if (savedInstanceState == null) {
             handleIntent(intent)
         }
@@ -51,17 +55,12 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putString(KEY_ROUTE, controller.route.value)
-        super.onSaveInstanceState(outState)
-    }
-
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
 
         val taskId = intent.getStringExtra(EXTRA_OPEN_TASK)
         if (taskId != null) {
-            controller.openTask(taskId)
+            viewModel.openTask(taskId)
             intent.removeExtra(EXTRA_OPEN_TASK)
             return
         }
@@ -70,12 +69,12 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> {
                 val uri = getStream(intent)
                 if (uri != null) {
-                    controller.importUri(uri)
+                    viewModel.importUri(uri)
                 }
             }
 
             Intent.ACTION_VIEW -> {
-                intent.data?.let { controller.importUri(it) }
+                intent.data?.let { viewModel.importUri(it) }
             }
         }
     }
@@ -101,6 +100,5 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_TASK = "open_task_id"
-        private const val KEY_ROUTE = "route"
     }
 }
