@@ -2,6 +2,7 @@ package io.savant.assey.data.parser
 
 import io.savant.assey.core.AppError
 import io.savant.assey.data.download.ResultDownloader
+import io.savant.assey.data.download.resultFileName
 import io.savant.assey.domain.DocumentParser
 import io.savant.assey.domain.DownloadMode
 import io.savant.assey.domain.ParseOptions
@@ -67,7 +68,7 @@ class MineruLiteParser(
         onProgress(
             ParseProgress(ParseStage.PARSING, "已提交，等待解析", resumeToken = ticket.taskId)
         )
-        return poll(ticket.taskId, request.dataId, onProgress)
+        return poll(ticket.taskId, request.dataId, request.fileName, onProgress)
     }
 
     override suspend fun resume(
@@ -77,12 +78,13 @@ class MineruLiteParser(
         onProgress: (ParseProgress) -> Unit
     ): ParseResult {
         onProgress(ParseProgress(ParseStage.PARSING, "继续等待解析", resumeToken = resumeToken))
-        return poll(resumeToken, dataId, onProgress)
+        return poll(resumeToken, dataId, null, onProgress)
     }
 
     private suspend fun poll(
         taskId: String,
         dataId: String,
+        sourceName: String?,
         onProgress: (ParseProgress) -> Unit
     ): ParseResult {
         var interval = INITIAL_INTERVAL_MS
@@ -118,7 +120,10 @@ class MineruLiteParser(
                 "done" -> {
                     val markdownUrl = state.markdownUrl
                         ?: throw AppError.BackendError(message = "轻量解析完成但没有返回 Markdown 链接")
-                    val dest = File(File(taskDirProvider(dataId), "download"), "full.md")
+                    val dest = File(
+                        File(taskDirProvider(dataId), "download"),
+                        resultFileName(sourceName ?: "result", "md")
+                    )
                     onProgress(
                         ParseProgress(
                             ParseStage.DOWNLOADING, downloadLabel(), resumeToken = taskId

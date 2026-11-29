@@ -45,6 +45,16 @@ interface ResultDownloader {
 }
 
 /**
+ * 结果文件在下载目录里的名字：沿用源文件名，只换扩展名。
+ * 这样「下载/Assey」里一眼能认出是哪个 PDF 的结果，而不是一堆 `result.zip`。
+ */
+internal fun resultFileName(sourceName: String, extension: String): String {
+    val base = sourceName.substringBeforeLast('.', missingDelimiterValue = sourceName)
+        .ifBlank { "result" }
+    return "$base.$extension"
+}
+
+/**
  * 内置方案：走 [MineruApi] 的 `@Streaming` 下载，进度直接从字节流读出来。
  * 优点是进度细、取消即时；缺点是必须由 App 进程完成，进程被杀就断。
  */

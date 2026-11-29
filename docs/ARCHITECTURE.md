@@ -98,9 +98,11 @@ DRAFT
 ### 本地文件 / 分享
 
 1. `MainActivity` 处理 `ACTION_SEND` / `ACTION_VIEW`，取出 `Uri`。
-2. `AppController.importUri`：
+2. `AppController.importUri` / `importUris`（文件选择器支持多选）：
    - 尝试 `takePersistableUriPermission`，保证后台服务仍能读。
    - 读取文件名、MIME、大小；**超过 20MB 直接拒绝，不复制、不上传**。
+   - 重复判定：同一文档 URI，或「文件名 + 大小」一致的任务已存在时**不解析**，提示并跳到已有任务；
+     失败/取消的任务不算重复。多选时逐个串行导入，避免并发写 `tasks.json`。
    - 创建 `TaskRecord(DRAFT)`，写入 `TaskStore`。
    - `TaskService.startParse` 启动前台服务。
 3. `TaskRunner.parse`：
@@ -122,8 +124,11 @@ DRAFT
 2. 对预签名 URL 做流式 `PUT`：**不加 `Authorization`，不设 `Content-Type`**。
 3. `POST /api/v4/extract/task/batch` 提交解析任务。
 4. 轮询 `GET /api/v4/extract-results/batch/{batch_id}`，把 `batch_id` 写入 `resumeToken`。
-5. 下载结果 zip，流式写入任务目录。
-6. `ZipExtractor` 解压，带 Zip Slip 防护；优先取 `full.md`，资源目录保留 `images/` 与相对路径。
+5. 下载结果 zip 到任务目录（临时文件，解压后即删）；系统下载方式落 `Android/data/.../Download/`
+   中转，复制回任务目录后立刻 `remove`，不留在公共目录。
+6. `ZipExtractor` 解压，带 Zip Slip 防护；紧接着 `ResultPruner` 删掉 `*_content_list.json`、
+   `*_middle.json`、`*_layout.pdf` 等中间产物，只留 `*.md` 与图片，并清理空目录。
+7. `TaskRunner.finishParse` 把结果目录发布到公共下载区（见第 8 节），路径写进 `TaskRecord.publishedPath`。
 
 ### 轻量解析（`MineruLiteParser`）
 
@@ -230,12 +235,24 @@ chunks.joinToString("") { it.text + it.joiner } == source
   流结束是 `message_stop` 而不是 `[DONE]`。
 - `ChatTurns.kt` 统一裁剪上下文：丢掉错误/空占位、合并连续同角色、丢掉开头的 assistant
   （Anthropic 要求首条是 user）。
-- 两套实现都直接读 SSE 原文，中转站忽略 `stream:true` 返回整段 JSON 时走非流式解析兜底。
+- 事件流交给 `okhttp-sse` 解析（多行 `data:` 合并、注释/心跳、`retry` 都由它处理）；
+  `ApiClient.sse()` 把回调式 `EventSourceListener` 包成挂起式 `SseSession`，
+  取消时 `call.cancel()` + 关闭 Channel，不会留下悬挂的 socket。
+- 中转站忽略 `stream:true` 返回整段 JSON 时，`SseFrame.Plain` 把响应体原样交给上层走非流式解析。
 - `Auth.Token(name)` 把凭据放进任意 header，`Authorization` 不再是唯一选择。
 
-## 8. 导出与分享
+## 8. 保存、导出与分享
 
-- 导出统一走 `MediaStore.Downloads`，目录 `下载/Assey`；`minSdk 33` 无需存储权限。
+**解析结果本身就落在公共下载区**：`ResultPublisher` 用 `MediaStore.Downloads` 把
+`full.md` + `images/` 逐条写进 `下载/Assey/<文档标题>/`，相对路径不变，Markdown 里的
+图片引用不用改写。App 内仍保留一份私有副本用于预览、翻译与导出——公共目录不适合做
+随机读写的「工作区」，但必须是用户能直接打开的那一份。
+
+- 结果放在 App 外面，用户可能挪走或清理：打开历史任务时校验
+  `下载/Assey/<标题>/full.md` 是否还在（只查这一个文件），缺失时页面顶部提示并给出
+  「重新保存到下载目录」，用私有副本重新发布。
+- 删除任务、重新解析会同步清掉已发布的目录；目录名沿用标题，与导出的 md 同名。
+- 导出统一走 `MediaStore.Downloads`，目录 `下载/Assey`；`minSdk 35` 无需存储权限。
 - 单 Markdown：`<标题>.md` / `<标题>.zh.md`。
 - ZIP：包含 `full.md`、可选的 `translated.md`、`images/` 等资源，保持相对路径。
 - 分享：复制到 `cache/share`，通过 `FileProvider` + `ACTION_SEND` 发出。
@@ -259,6 +276,8 @@ chunks.joinToString("") { it.text + it.joiner } == source
 ### 导入
 
 - [ ] 文件选择器选 PDF 能创建任务并开始解析
+- [ ] 一次多选多份 PDF，全部建任务并依次解析
+- [ ] 再选同一份 PDF 时跳过并提示，不产生第二条任务
 - [ ] 从其他 App 分享 PDF 能进入并自动开始
 - [ ] 粘贴 `https://...pdf` 能创建远程任务
 - [ ] 超过 20MB 的文件被拒绝，且没有上传请求
@@ -281,6 +300,9 @@ chunks.joinToString("") { it.text + it.joiner } == source
 
 - [ ] 标题、列表、表格、图片预览正确
 - [ ] 图片相对路径能加载
+- [ ] 解析完成后「下载/Assey/<标题>/」下只有 full.md 与 images/，没有 json / layout pdf
+- [ ] 在系统文件管理器里能直接打开该目录，图片正常显示
+- [ ] 手动删掉该目录后重进任务，顶部提示「结果不见了」并可一键重新保存
 - [ ] 导出单 Markdown 到「下载/Assey」
 - [ ] 导出 ZIP 含 Markdown 与 `images/`
 - [ ] 分享 Markdown / ZIP 能打开系统分享面板

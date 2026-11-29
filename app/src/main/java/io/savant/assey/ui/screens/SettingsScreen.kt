@@ -241,7 +241,8 @@ fun SettingsScreen(
                     }
                 }
                 Text(
-                    "系统下载先落到应用专属外部目录，完成后自动复制回任务目录并清理。",
+                    "两种方式都只影响结果包的传输：解析完成后统一把正文与图片存到「下载/Assey/<标题>/」，" +
+                        "中间产物会删掉。系统下载在半途被杀后也能继续。",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

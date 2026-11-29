@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ 主题图标：系统按壁纸取色重染，所以只留剪影（evenOdd 把正文行挖空） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M40,24 H61 L74,37 V80 A6,6 0 0 1 68,86 H40 A6,6 0 0 1 34,80 V30 A6,6 0 0 1 40,24 Z M42,47 h24 a2,2 0 0 1 0,4 h-24 a2,2 0 0 1 0,-4 z M42,55 h24 a2,2 0 0 1 0,4 h-24 a2,2 0 0 1 0,-4 z M42,63 h13 a2,2 0 0 1 0,4 h-13 a2,2 0 0 1 0,-4 z" />
+</vector>

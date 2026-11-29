@@ -173,15 +173,31 @@ class TaskRunner(private val container: AppContainer) {
         val markdown = AssetShortener.shorten(result.markdown, assetsDir)
         markdownFile.writeText(markdown)
 
+        // 结果目录直接发布到「下载/Assey/<标题>/」：用户拿到的是能翻的正文与配图，
+        // 不是一个还得自己解压的包。发布失败不影响阅读（私有副本还在），只记一条警告。
+        var published: String? = null
+        var publishWarning: String? = null
+        try {
+            published = container.publisher.publishResult(
+                markdown = markdownFile,
+                assetsDir = assetsDir,
+                folder = container.publisher.folderFor(task.title)
+            )
+        } catch (e: Throwable) {
+            publishWarning = "已解析，但保存到下载目录失败：${e.userMessage()}"
+        }
+
         container.taskModel.update(taskId, forcePersist = true) {
             it.copy(
                 status = TaskStatus.DONE,
                 stageLabel = "解析完成",
                 markdownPath = markdownFile.absolutePath,
                 assetsPath = assetsDir?.absolutePath,
+                publishedPath = published,
                 backendId = result.backendId,
                 errorKind = null,
                 errorMessage = null,
+                warning = publishWarning ?: it.warning,
                 bytesDone = it.bytesTotal
             )
         }
@@ -241,6 +257,10 @@ class TaskRunner(private val container: AppContainer) {
             ?: container.taskDir(taskId)
         val target = File(targetDir, "translated.md")
         target.writeText(translated)
+        // 译文也补一份到下载目录，用户在文件管理器里看到的与 App 内是同一套内容
+        task.publishedPath?.let { root ->
+            runCatching { container.publisher.publishFile(target, root) }
+        }
 
         container.taskModel.update(taskId, forcePersist = true) {
             it.copy(

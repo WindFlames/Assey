@@ -13,7 +13,7 @@ import io.savant.assey.domain.ChatRequest
  *  - [AnthropicChatBackend]：`/v1/messages`，`content_block_delta.delta.text`
  *
  * 协议来自 [ChatRequest.protocol]；AUTO 时按 Base URL 猜（含 anthropic / claude 走 Anthropic）。
- * 两边都只读 SSE 原文、不依赖任何厂商 SDK，中转站返回格式不标准也能兜。
+ * 两边的 SSE 都由 okhttp-sse 解析，不依赖任何厂商 SDK；对端换成非流式的整段 JSON 也能兜。
  */
 class ChatApi(private val api: ApiClient) {
 

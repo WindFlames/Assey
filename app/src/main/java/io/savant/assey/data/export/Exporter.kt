@@ -14,7 +14,7 @@ import java.io.File
 import java.io.OutputStream
 
 /**
- * 导出 / 分享。minSdk 33，统一走 MediaStore.Downloads（无需存储权限）。
+ * 导出 / 分享。minSdk 35，统一走 MediaStore.Downloads（无需存储权限）。
  * 分享走 FileProvider + ACTION_SEND。
  */
 class Exporter(private val context: Context) {

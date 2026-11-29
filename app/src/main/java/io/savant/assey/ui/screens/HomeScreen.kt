@@ -95,11 +95,16 @@ fun HomeScreen(
         language = settings.defaultLanguage
     )
 
-    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { controller.importUri(it, options()) }
+    // 多选：一次挑好几份 PDF/图片，逐个入队；重复的会在 controller 里被跳过
+    val pdfPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) controller.importUris(uris, options())
     }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { controller.importUri(it, options()) }
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) controller.importUris(uris, options())
     }
 
     Scaffold(
@@ -294,6 +299,11 @@ private fun ImportCard(
                     Text("选择图片")
                 }
             }
+            Text(
+                "都可以多选；已在列表里的同名文件会自动跳过，不重复消耗解析额度。",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             HorizontalDivider()
 

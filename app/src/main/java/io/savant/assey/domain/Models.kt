@@ -164,6 +164,11 @@ data class TaskRecord(
     val markdownPath: String? = null,
     val assetsPath: String? = null,
     val translatedPath: String? = null,
+    /**
+     * 结果目录在公共下载区的位置，形如 `Download/Assey/论文A/`。
+     * 结果放在 App 外面，用户（或清理软件）可能挪走，打开历史时靠它做完整性校验。
+     */
+    val publishedPath: String? = null,
     @Serializable(with = TranslateStatusSerializer::class)
     val translateStatus: TranslateStatus = TranslateStatus.NONE,
     val supportsImages: Boolean = true,

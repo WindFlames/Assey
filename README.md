@@ -2,11 +2,12 @@
 
 个人自用的 Android 小工具：把论文 PDF 解析成 Markdown，并一键翻译成中文。
 
-- 输入：系统文件选择器（PDF / 图片）、其他 App 分享 PDF、粘贴远程 PDF 链接
+- 输入：系统文件选择器（PDF / 图片，可多选）、其他 App 分享 PDF、粘贴远程 PDF 链接；重复文件自动跳过
 - 解析：MinerU 精准 API（Markdown + 图片）或免 Token 的轻量 API
 - 翻译：任意 OpenAI Chat Completions 端点（OpenAI / DeepSeek / vLLM / Ollama / Index-Translate）
 - 对话：OpenAI 兼容或 Anthropic Messages，流式输出、会话历史、可配协议
-- 输出：App 内预览、导出 Markdown / ZIP 到系统「下载/Assey」、系统分享
+- 输出：解析完就把 `full.md` + `images/` 直接存到系统「下载/Assey/<文档标题>/」，其余中间产物自动剔除
+- 预览：App 内阅读原文与译文，可导出 Markdown / ZIP、系统分享；下载目录里的文件被移走会提示并可补存
 - 全程前台服务，锁屏或切后台不中断；进程被杀后重开 App 可续轮询
 
 > 只面向个人侧载使用：没有账号、云同步、批量队列和多语言 UI。
@@ -17,7 +18,7 @@
 
 - Android Studio（支持 AGP 9.5.3 / Gradle 9.6）
 - JDK 17+（Gradle 自带 toolchain 配置）
-- Android SDK：`compileSdk 37`、`minSdk 33`、Build Tools 36.1.0
+- Android SDK：`compileSdk 37`、`minSdk 35`、Build Tools 36.1.0
 - 首次构建需要联网下载依赖
 
 Windows：

@@ -4,6 +4,7 @@ import io.savant.assey.core.AppError
 import io.savant.assey.core.net.ApiClient
 import io.savant.assey.core.net.Auth
 import io.savant.assey.core.net.BackendProfile
+import io.savant.assey.core.net.SseFrame
 import io.savant.assey.core.net.Timeouts
 import io.savant.assey.core.net.asArrayOrNull
 import io.savant.assey.core.net.asObjectOrNull
@@ -43,53 +44,55 @@ internal class AnthropicChatBackend(private val api: ApiClient) : ChatBackend {
             headers = mapOf(HEADER_VERSION to API_VERSION),
             timeouts = Timeouts(readSeconds = 0)
         )
-        return api.stream(profile, pathFor(req.baseUrl), buildBody(req)) { payload ->
-            // 中转站忽略 stream:true 时回的是整段 JSON
-            val isEventStream = payload.contentType?.contains("event-stream", true) == true
-            if (!isEventStream) {
-                val text = parseMessage(payload.source.readUtf8())
-                if (text.isEmpty()) {
-                    throw AppError.BackendError(message = "模型返回的内容为空")
-                }
-                onDelta(text)
-                return@stream text
-            }
-
+        return api.sse(profile, pathFor(req.baseUrl), buildBody(req)) { session ->
             val answer = StringBuilder()
-            payload.forEachSseData { data ->
-                val event = parseJsonObject(data) ?: return@forEachSseData true
+            var plain: String? = null
+
+            loop@ while (true) {
+                val frame = session.next() ?: break
+                // 中转站忽略 stream:true 时会整段返回
+                if (frame is SseFrame.Plain) {
+                    plain = frame.body
+                    break
+                }
+                val event = parseJsonObject((frame as SseFrame.Event).data) ?: continue
                 when (event["type"].asStringOrNull()) {
-                    "content_block_delta" -> {
-                        extractDelta(event)?.let { text ->
-                            answer.append(text)
-                            onDelta(text)
-                        }
-                        true
+                    "content_block_delta" -> extractDelta(event)?.let { text ->
+                        answer.append(text)
+                        onDelta(text)
                     }
 
-                    "content_block_start" -> {
-                        // 个别中转会把首个文本块直接放在 start 事件里
-                        extractBlockText(event)?.let { text ->
-                            answer.append(text)
-                            onDelta(text)
-                        }
-                        true
+                    // 个别中转会把首个文本块直接放在 start 事件里
+                    "content_block_start" -> extractBlockText(event)?.let { text ->
+                        answer.append(text)
+                        onDelta(text)
                     }
 
-                    "message_stop" -> false
+                    "message_stop" -> break@loop
 
                     "error" -> throw AppError.BackendError(
                         message = event["error"].asObjectOrNull()?.get("message").asStringOrNull()
                             ?: "模型返回错误"
                     )
 
-                    else -> true
+                    else -> Unit
                 }
             }
-            if (answer.isEmpty()) {
-                throw AppError.BackendError(message = "模型没有返回任何内容，换个模型或稍后再试")
+
+            val single = plain
+            if (single != null) {
+                val text = parseMessage(single)
+                if (text.isEmpty()) {
+                    throw AppError.BackendError(message = "模型返回的内容为空")
+                }
+                onDelta(text)
+                text
+            } else {
+                if (answer.isEmpty()) {
+                    throw AppError.BackendError(message = "模型没有返回任何内容，换个模型或稍后再试")
+                }
+                answer.toString()
             }
-            answer.toString()
         }
     }
 

@@ -4,6 +4,7 @@ import io.savant.assey.core.AppError
 import io.savant.assey.core.net.ApiClient
 import io.savant.assey.core.net.Auth
 import io.savant.assey.core.net.BackendProfile
+import io.savant.assey.core.net.SseFrame
 import io.savant.assey.core.net.Timeouts
 import io.savant.assey.core.net.asArrayOrNull
 import io.savant.assey.core.net.asObjectOrNull
@@ -20,11 +21,11 @@ import kotlinx.serialization.json.putJsonArray
 /**
  * OpenAI Chat Completions 协议（`POST /chat/completions`，SSE `choices[].delta.content`）。
  *
- * 请求构造、鉴权、取消、错误映射都在 [ApiClient]；这里只管
- * 「把对话压成 messages 数组」和「从 SSE 里抠出文本增量」。
+ * 请求构造、鉴权、取消、错误映射都在 [ApiClient]；
+ * 这里只管「把对话压成 messages 数组」和「从事件流里抠出文本增量」。
  *
- * 不用 openai-java 的流式接口：它的 chunk 模型对「只取文本增量」太重，
- * 而且这里要能直接读 SSE 原文，兼容各家（DeepSeek / vLLM / 中转）不完全一致的返回。
+ * 事件流用 okhttp-sse 解析（见 [io.savant.assey.core.net.SseSession]），不引厂商 SDK：
+ * 各家（DeepSeek / vLLM / 中转站）的 chunk 字段不完全一致，自己解析 JSON 比适配 SDK 模型更稳。
  */
 internal class OpenAiChatBackend(private val api: ApiClient) : ChatBackend {
 
@@ -39,32 +40,39 @@ internal class OpenAiChatBackend(private val api: ApiClient) : ChatBackend {
             // 流式输出可能长时间没有新数据，读超时必须关掉
             timeouts = Timeouts(readSeconds = 0)
         )
-        return api.stream(profile, PATH, buildBody(req)) { payload ->
-            // 有些中转站会忽略 stream:true 直接回整段 JSON，这里兜一下
-            val isEventStream = payload.contentType?.contains("event-stream", true) == true
-            if (!isEventStream) {
-                val content = parseDelta(payload.source.readUtf8())
+        return api.sse(profile, PATH, buildBody(req)) { session ->
+            val answer = StringBuilder()
+            var plain: String? = null
+
+            while (true) {
+                val frame = session.next() ?: break
+                // 中转站忽略 stream:true 时会整段返回，交给下面的非流式分支
+                if (frame is SseFrame.Plain) {
+                    plain = frame.body
+                    break
+                }
+                val data = (frame as SseFrame.Event).data
+                if (data.trim() == DONE) break
+                parseDelta(data)?.takeIf { it.isNotEmpty() }?.let { delta ->
+                    answer.append(delta)
+                    onDelta(delta)
+                }
+            }
+
+            val single = plain
+            if (single != null) {
+                val content = parseDelta(single)
                 if (content.isNullOrEmpty()) {
                     throw AppError.BackendError(message = "模型返回的内容为空")
                 }
                 onDelta(content)
-                return@stream content
-            }
-
-            val answer = StringBuilder()
-            payload.forEachSseData { data ->
-                if (data == "[DONE]") return@forEachSseData false
-                val delta = parseDelta(data)
-                if (!delta.isNullOrEmpty()) {
-                    answer.append(delta)
-                    onDelta(delta)
+                content
+            } else {
+                if (answer.isEmpty()) {
+                    throw AppError.BackendError(message = "模型没有返回任何内容，换个模型或稍后再试")
                 }
-                true
+                answer.toString()
             }
-            if (answer.isEmpty()) {
-                throw AppError.BackendError(message = "模型没有返回任何内容，换个模型或稍后再试")
-            }
-            answer.toString()
         }
     }
 
@@ -104,5 +112,6 @@ internal class OpenAiChatBackend(private val api: ApiClient) : ChatBackend {
 
     private companion object {
         const val PATH = "chat/completions"
+        const val DONE = "[DONE]"
     }
 }

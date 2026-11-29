@@ -5,6 +5,7 @@ import io.savant.assey.core.Http
 import io.savant.assey.core.mapIoError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -17,7 +18,6 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
-import okio.BufferedSource
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
@@ -31,7 +31,7 @@ import kotlin.coroutines.coroutineContext
  * 提供五种形态，覆盖本应用的全部调用：
  *  - [getJson]       一次 GET，返回响应体原文（轮询类接口）
  *  - [postJson]      一次 JSON 往返（翻译、提交任务）
- *  - [stream]        SSE 长连接逐行读取（对话）
+ *  - [sse]           SSE 长连接逐帧读取（对话，由 okhttp-sse 解析）
  *  - [download]     绝对地址下载到文件 / 边下边处理（MinerU 结果包）
  *  - [upload]       绝对地址预签名 PUT（MinerU 文件上传）
  *
@@ -115,29 +115,41 @@ class ApiClient(private val http: Http) {
     // ---------------- 流式 ----------------
 
     /**
-     * 发起流式请求，把响应交给 [block] 逐行读。
-     * 上层自己判断 Content-Type 是否真是 SSE（有些中转会忽略 stream:true 回整段 JSON）。
+     * 发起 SSE 请求，把 [SseSession] 交给 [block] 逐帧读。
+     *
+     * 事件解析交给官方 okhttp-sse（多行 `data:` 合并、注释/心跳、`retry` 都在里面），
+     * 这里只做两件事：把回调式事件转成挂起式，以及确保退出时连接一定被关掉。
+     * 非 SSE 的整段响应会以 [SseFrame.Plain] 出现，由上层兜底解析。
      */
-    suspend fun <T> stream(
+    suspend fun <T> sse(
         profile: BackendProfile,
         path: String,
         body: JsonObject,
-        block: (ApiStream) -> T
-    ): T {
+        block: suspend (SseSession) -> T
+    ): T = coroutineScope {
         val request = Request.Builder()
             .url(profile.endpoint(path))
             .post(body.toString().toRequestBody(JSON))
             .header("Accept", "text/event-stream")
             .build()
-        return execute(request, client(profile), profile) { response ->
-            val payload = response.body
-            block(
-                ApiStream(
-                    contentType = payload.contentType()?.toString(),
-                    contentLength = payload.contentLength(),
-                    source = payload.source()
-                )
-            )
+        val session = openSse(
+            client = client(profile),
+            request = request,
+            errorFor = { cause, response ->
+                when {
+                    response != null -> failure(response, profile)
+                    cause is IOException -> mapIoError(cause)
+                    cause != null -> AppError.NetworkError(
+                        cause.message?.takeIf { it.isNotBlank() } ?: "连接中断，请重试"
+                    )
+                    else -> AppError.NetworkError("连接中断，请重试")
+                }
+            }
+        )
+        try {
+            block(session)
+        } finally {
+            session.cancel()
         }
     }
 
@@ -281,13 +293,6 @@ class ApiClient(private val http: Http) {
         const val BUFFER_BYTES = 64 * 1024
     }
 }
-
-/** SSE / 流式响应的可读视图。 */
-class ApiStream(
-    val contentType: String?,
-    val contentLength: Long,
-    val source: BufferedSource
-)
 
 /** 不看状态码的原始响应，供 [ApiClient.probe] 使用。 */
 class Exchange(

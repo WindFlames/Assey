@@ -9,6 +9,7 @@ import io.savant.assey.data.chat.ChatStore
 import io.savant.assey.data.download.BuiltInDownloader
 import io.savant.assey.data.download.SystemDownloader
 import io.savant.assey.data.export.Exporter
+import io.savant.assey.data.export.ResultPublisher
 import io.savant.assey.data.files.FileIntake
 import io.savant.assey.data.model.TaskModel
 import io.savant.assey.data.parser.MineruApi
@@ -43,6 +44,8 @@ class AppContainer(context: Context) {
     val taskModel = TaskModel(taskStore)
     val intake = FileIntake(appContext)
     val exporter = Exporter(appContext)
+    /** 把解压后的结果目录发布到公共下载区（`下载/Assey/<标题>/`）。 */
+    val publisher = ResultPublisher(appContext)
     val zipWriter = ZipWriter()
 
     /** MinerU 的全部网络调用都走这一个 profile，Token 由共享拦截器按请求动态注入。 */
@@ -138,11 +141,13 @@ class AppContainer(context: Context) {
     }
 
     fun deleteTask(taskId: String) {
-        // 先请求停止正在跑的任务，再删除目录与元数据
-        if (taskModel.get(taskId)?.isRunning == true) {
+        val task = taskModel.get(taskId)
+        // 先请求停止正在跑的任务，再删除目录、公共下载区里的副本与元数据
+        if (task?.isRunning == true) {
             TaskService.cancel(appContext, taskId)
         }
         runCatching { taskDir(taskId).deleteRecursively() }
+        runCatching { publisher.delete(task?.publishedPath) }
         taskModel.remove(taskId)
     }
 
@@ -154,6 +159,8 @@ class AppContainer(context: Context) {
     fun retryTask(taskId: String) {
         val task = taskModel.get(taskId) ?: return
         runCatching { taskDir(taskId).deleteRecursively() }
+        // 旧的发布结果一并清掉，避免下载目录里留着一份与任务状态不符的旧内容
+        runCatching { publisher.delete(task.publishedPath) }
         taskModel.update(taskId, forcePersist = true) {
             it.copy(
                 status = TaskStatus.DRAFT,
@@ -162,9 +169,11 @@ class AppContainer(context: Context) {
                 markdownPath = null,
                 assetsPath = null,
                 translatedPath = null,
+                publishedPath = null,
                 translateStatus = io.savant.assey.domain.TranslateStatus.NONE,
                 errorKind = null,
                 errorMessage = null,
+                warning = null,
                 pagesDone = 0,
                 pagesTotal = 0,
                 bytesDone = 0,

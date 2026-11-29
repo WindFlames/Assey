@@ -2,6 +2,7 @@ package io.savant.assey.data.parser
 
 import io.savant.assey.core.AppError
 import io.savant.assey.data.download.ResultDownloader
+import io.savant.assey.data.download.resultFileName
 import io.savant.assey.data.zip.ZipExtractor
 import io.savant.assey.domain.DocumentParser
 import io.savant.assey.domain.DownloadMode
@@ -70,7 +71,7 @@ class MineruPrecisionParser(
         onProgress(
             ParseProgress(ParseStage.PARSING, "已提交，等待解析", resumeToken = ticket.batchId)
         )
-        return poll(ticket.batchId, request.dataId, onProgress)
+        return poll(ticket.batchId, request.dataId, request.fileName, onProgress)
     }
 
     override suspend fun resume(
@@ -81,12 +82,14 @@ class MineruPrecisionParser(
     ): ParseResult {
         requireToken()
         onProgress(ParseProgress(ParseStage.PARSING, "继续等待解析", resumeToken = resumeToken))
-        return poll(resumeToken, dataId, onProgress)
+        // 续跑时拿不到原始文件名，退成中性名；结果目录名由任务标题决定，不影响用户
+        return poll(resumeToken, dataId, null, onProgress)
     }
 
     private suspend fun poll(
         batchId: String,
         dataId: String,
+        sourceName: String?,
         onProgress: (ParseProgress) -> Unit
     ): ParseResult {
         var interval = INITIAL_INTERVAL_MS
@@ -137,7 +140,7 @@ class MineruPrecisionParser(
                             item.pagesTotal, resumeToken = batchId
                         )
                     )
-                    return downloadAndExtract(zipUrl, dataId, onProgress)
+                    return downloadAndExtract(zipUrl, dataId, sourceName, onProgress)
                 }
 
                 "failed" -> throw AppError.BackendError(
@@ -165,6 +168,7 @@ class MineruPrecisionParser(
     private suspend fun downloadAndExtract(
         zipUrl: String,
         dataId: String,
+        sourceName: String?,
         onProgress: (ParseProgress) -> Unit
     ): ParseResult {
         val destDir = File(taskDirProvider(dataId), "result")
@@ -193,7 +197,7 @@ class MineruPrecisionParser(
                 }
             } else {
                 // 系统下载：传输由 DownloadManager 完成，拿回来的就是文件，只能先落盘再解压
-                val zipFile = File(parent, "result.zip")
+                val zipFile = File(parent, resultFileName(sourceName ?: "result", "zip"))
                 downloader.download(zipUrl, zipFile, taskKey = dataId, onProgress = onBytes)
                 onProgress(ParseProgress(ParseStage.EXTRACTING, "解压结果"))
                 ZipExtractor().extract(zipFile, destDir)
@@ -204,6 +208,9 @@ class MineruPrecisionParser(
             destDir.deleteRecursively()
             throw e
         }
+
+        // 中间产物（json / layout pdf）只有程序读得懂，删掉后目录里只剩正文与配图
+        ResultPruner.prune(destDir)
 
         val markdownFile = findMarkdown(destDir)
             ?: throw AppError.BackendError(message = "结果包中未找到 Markdown 文件")

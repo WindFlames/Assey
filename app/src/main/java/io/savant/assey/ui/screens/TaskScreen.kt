@@ -44,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,7 @@ import io.savant.assey.domain.TaskRecord
 import io.savant.assey.domain.TaskStatus
 import io.savant.assey.domain.TranslateStatus
 import io.savant.assey.ui.AppController
+import io.savant.assey.ui.PublicationState
 import io.savant.assey.ui.components.MarkdownView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,6 +78,7 @@ fun TaskScreen(
 ) {
     var tab by rememberSaveable(task?.id) { mutableIntStateOf(0) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val publication by controller.publication.collectAsState()
 
     Scaffold(
         topBar = {
@@ -122,7 +125,7 @@ fun TaskScreen(
                 .fillMaxSize()
         ) {
             when (task.status) {
-                TaskStatus.DONE -> DoneContent(task, controller, tab) { tab = it }
+                TaskStatus.DONE -> DoneContent(task, controller, tab, publication) { tab = it }
                 TaskStatus.FAILED -> FailedContent(task, controller)
                 TaskStatus.CANCELED -> CanceledContent(task, controller)
                 else -> RunningContent(task, controller)
@@ -134,7 +137,7 @@ fun TaskScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("删除任务？") },
-            text = { Text("将同时删除已解析的 Markdown 与图片，无法恢复。") },
+            text = { Text("将同时删除已解析的 Markdown、图片，以及「下载/Assey」里的那一份，无法恢复。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -311,6 +314,7 @@ private fun ColumnScope.DoneContent(
     task: TaskRecord,
     controller: AppController,
     tab: Int,
+    publication: PublicationState,
     onTabChange: (Int) -> Unit
 ) {
     val hasTranslation = task.translatedPath != null
@@ -362,7 +366,36 @@ private fun ColumnScope.DoneContent(
         }
     }
 
+    if (publication == PublicationState.MISSING) {
+        MissingPublishedCard(task, controller)
+    }
+
     ActionRow(task, controller, translated = tab == 1 && hasTranslation)
+
+    val published = task.publishedPath
+    if (published != null) {
+        Text(
+            "已保存到 ${publishedLabel(published)}",
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
+        )
+    } else {
+        // 老任务或发布失败时给一个入口：不必重新解析也能补一份出去
+        Row(
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "未保存到下载目录",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            TextButton(onClick = { controller.republish(task.id) }) {
+                Text("保存一份", fontSize = 11.sp)
+            }
+        }
+    }
 
     val path = if (tab == 1 && hasTranslation) task.translatedPath else task.markdownPath
     val markdown by produceState<String?>(initialValue = null, path) {
@@ -393,6 +426,40 @@ private fun ColumnScope.DoneContent(
         )
     }
 }
+
+@Composable
+private fun MissingPublishedCard(task: TaskRecord, controller: AppController) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(
+                "下载目录里的结果不见了",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Text(
+                "${publishedLabel(task.publishedPath)} 下找不到 full.md，可能被移动或删除了。" +
+                    "App 内的副本仍可正常阅读。",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            TextButton(onClick = { controller.republish(task.id) }) {
+                Text("重新保存到下载目录")
+            }
+        }
+    }
+}
+
+/** `Download/Assey/论文/` → `下载/Assey/论文`，跟系统文件管理器的叫法对齐。 */
+private fun publishedLabel(path: String?): String =
+    "下载/" + path.orEmpty().removePrefix("Download/").trimEnd('/')
 
 @Composable
 private fun ActionRow(task: TaskRecord, controller: AppController, translated: Boolean) {
