@@ -275,7 +275,7 @@ class ApiClient(private val http: Http) {
             )
             413 -> AppError.FileTooLarge(
                 if (name != null) "${name}拒绝了过大的请求，请缩短内容后重试"
-                else "文件超过 20MB 限制，已拒绝上传"
+                else "文件超过服务端大小限制，已拒绝上传"
             )
             429 -> AppError.RateLimited(
                 retryAfterSeconds = response.header("Retry-After")?.trim()?.toLongOrNull() ?: 10L,

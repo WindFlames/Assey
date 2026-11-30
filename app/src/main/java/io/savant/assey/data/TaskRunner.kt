@@ -16,7 +16,6 @@ import io.savant.assey.domain.ParseProgress
 import io.savant.assey.domain.ParseRequest
 import io.savant.assey.domain.ParseResult
 import io.savant.assey.domain.ParseStage
-import io.savant.assey.domain.Settings
 import io.savant.assey.domain.SourceKind
 import io.savant.assey.domain.TaskStatus
 import io.savant.assey.domain.TranslateStatus
@@ -106,7 +105,7 @@ class TaskRunner @Inject constructor(
             tasks.update(taskId, forcePersist = true) {
                 it.copy(status = TaskStatus.COPYING, stageLabel = "复制文件", errorMessage = null)
             }
-            size = intake.copyTo(uri, dest, Settings.MAX_FILE_BYTES) { done, total ->
+            size = intake.copyTo(uri, dest) { done, total ->
                 tasks.update(taskId) {
                     it.copy(bytesDone = done, bytesTotal = if (total > 0) total else it.bytesTotal)
                 }
@@ -118,18 +117,16 @@ class TaskRunner @Inject constructor(
         } else {
             val url = task.remoteUrl
             if (url.isNullOrBlank() || !(url.startsWith("http://") || url.startsWith("https://"))) {
-                throw AppError.InvalidInput("请填写有效的 http/https PDF 链接")
+                throw AppError.InvalidInput("请填写有效的 http/https 文档链接")
             }
         }
 
-        if (size > Settings.MAX_FILE_BYTES) {
-            throw AppError.FileTooLarge("文件大小 ${size / 1024 / 1024}MB，超过 20MB 限制")
-        }
-
+        val fileName = intake.normalizeName(task.title, null)
         val selection = parsers.select(
             kind = settings.parserKind,
             sizeBytes = size,
-            isUrl = task.sourceKind == SourceKind.REMOTE_URL
+            isUrl = task.sourceKind == SourceKind.REMOTE_URL,
+            fileName = fileName
         )
         val parser = selection.parser
 
@@ -151,7 +148,7 @@ class TaskRunner @Inject constructor(
             localFile = localFile,
             url = if (localFile == null) task.remoteUrl else null,
             options = task.options,
-            fileName = intake.normalizeName(task.title, null),
+            fileName = fileName,
             dataId = task.id
         )
 

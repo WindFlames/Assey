@@ -11,7 +11,7 @@ sealed class AppError(message: String) : Exception(message) {
     ) : AppError(message)
 
     class FileTooLarge(
-        message: String = "文件超过 20MB 限制，已拒绝上传"
+        message: String = "文件超过服务端大小限制，已拒绝上传"
     ) : AppError(message)
 
     class PageLimitExceeded(

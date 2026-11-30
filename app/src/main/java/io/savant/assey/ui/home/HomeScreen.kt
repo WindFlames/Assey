@@ -28,17 +28,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -120,16 +122,16 @@ fun HomeScreen(
     onIntent: (HomeIntent) -> Unit,
     snackbarHost: SnackbarHostState
 ) {
-    // 多选：一次挑好几份 PDF/图片，逐个入队；重复的会在 ViewModel 里被跳过
-    val pdfPicker = rememberLauncherForActivityResult(
+    // 多选：一次挑好几份文档/图片，先落进待上传列表，由用户在列表里确认再开始
+    val documentPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        if (uris.isNotEmpty()) onIntent(HomeIntent.Import(uris))
+        if (uris.isNotEmpty()) onIntent(HomeIntent.AddFiles(uris))
     }
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        if (uris.isNotEmpty()) onIntent(HomeIntent.Import(uris))
+        if (uris.isNotEmpty()) onIntent(HomeIntent.AddFiles(uris))
     }
 
     Scaffold(
@@ -139,7 +141,7 @@ fun HomeScreen(
                     Column {
                         Text("Assey", fontWeight = FontWeight.Bold)
                         Text(
-                            "论文 PDF → Markdown → 中文",
+                            "文档 → Markdown → 中文",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -212,9 +214,9 @@ fun HomeScreen(
                 settings = settings,
                 onIntent = onIntent,
                 // 先收起面板再拉起系统选择器，返回时不会看到半截面板
-                onPickPdf = {
+                onPickDocument = {
                     onIntent(HomeIntent.CloseSheet)
-                    pdfPicker.launch(arrayOf("application/pdf"))
+                    documentPicker.launch(FileIntake.DOCUMENT_MIME_TYPES)
                 },
                 onPickImage = {
                     onIntent(HomeIntent.CloseSheet)
@@ -344,7 +346,7 @@ private fun EmptyTasksCard() {
             Text("还没有任务", fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "点右下角的 + 选择 PDF 或图片，也可以粘贴远程链接开始解析",
+                "点右下角的 + 选择文档或图片，也可以粘贴远程链接开始解析",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -405,7 +407,7 @@ private fun ImportSheet(
     state: HomeUiState,
     settings: Settings,
     onIntent: (HomeIntent) -> Unit,
-    onPickPdf: () -> Unit,
+    onPickDocument: () -> Unit,
     onPickImage: () -> Unit
 ) {
     Column(
@@ -424,21 +426,21 @@ private fun ImportSheet(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                "PDF 与图片都可以多选；已在列表里的同名文件会自动跳过，不重复消耗解析额度。",
+                "PDF、Word、PPT 与图片都可以多选；选完先在下面的列表里确认，再一起排队解析。",
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        // 两个来源并排：PDF 是主用法，用实心按钮；图片入口弱一级
+        // 两个来源并排：文档是主用法，用实心按钮；图片入口弱一级
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ImportSourceButton(
-                icon = Icons.Default.PictureAsPdf,
-                title = "选择 PDF",
-                subtitle = "论文 / 报告",
+                icon = Icons.Default.Description,
+                title = if (state.pending.isEmpty()) "选择文档" else "继续添加",
+                subtitle = "PDF / Word / PPT",
                 filled = true,
-                onClick = onPickPdf,
+                onClick = onPickDocument,
                 modifier = Modifier.weight(1f)
             )
             ImportSourceButton(
@@ -451,6 +453,8 @@ private fun ImportSheet(
             )
         }
 
+        PendingSection(state, onIntent)
+
         HorizontalDivider()
 
         Row(
@@ -461,7 +465,7 @@ private fun ImportSheet(
             OutlinedTextField(
                 value = state.url,
                 onValueChange = { onIntent(HomeIntent.UrlChanged(it)) },
-                label = { Text("远程 PDF 链接") },
+                label = { Text("远程文档链接") },
                 placeholder = { Text("https://arxiv.org/pdf/2401.00001") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -481,15 +485,15 @@ private fun ImportSheet(
                 append(
                     when {
                         settings.parserKind == ParserKind.LITE ->
-                            "当前后端：轻量解析，免 Token，单文件 ≤10MB，不返回图片"
+                            "当前后端：轻量解析，免 Token，服务端限单文件 ≤10MB / ≤20 页，不返回图片"
 
                         settings.mineruToken.isNotBlank() ->
-                            "当前后端：MinerU 精准解析，单文件 ≤20MB，带图片"
+                            "当前后端：MinerU 精准解析，服务端限单文件 ≤200MB / ≤600 页，带图片"
 
                         else -> "未配置 Token，将自动使用轻量解析（≤10MB，无图片）"
                     }
                 )
-                append("。可在设置页调整。")
+                append("。多个文件会按列表顺序逐个解析。")
             },
             fontSize = 11.sp,
             lineHeight = 16.sp,
@@ -530,6 +534,132 @@ private fun ImportSourceButton(
             modifier = buttonModifier,
             contentPadding = PaddingValues(horizontal = 12.dp)
         ) { content() }
+    }
+}
+
+/**
+ * 待上传列表：多选回来的文件先摆在这里，逐条可删，确认后再一起排队。
+ *
+ * 之所以不选完就直接开始：一次挑十几份时总有几个选错的，而前台服务一次只跑一个，
+ * 排在后面的要等很久——先让用户看清楚「到底传什么、按什么顺序」，比事后去任务列表里删更省事。
+ */
+@Composable
+private fun PendingSection(state: HomeUiState, onIntent: (HomeIntent) -> Unit) {
+    if (state.pending.isEmpty() && !state.resolvingFiles) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("待上传 ${state.pending.size}", style = MaterialTheme.typography.titleSmall)
+            if (state.pendingProblemCount > 0) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "${state.pendingProblemCount} 个有问题",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(
+                onClick = { onIntent(HomeIntent.ClearPending) },
+                enabled = state.pending.isNotEmpty()
+            ) { Text("清空") }
+        }
+
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column {
+                state.pending.forEachIndexed { index, file ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
+                    }
+                    PendingRow(file, onRemove = { onIntent(HomeIntent.RemovePending(file.uri)) })
+                }
+                if (state.resolvingFiles) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "正在读取文件信息…",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        Button(
+            onClick = { onIntent(HomeIntent.StartPending) },
+            enabled = state.canStartPending,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                if (state.readyPending.isEmpty()) "没有可上传的文件"
+                else "开始解析 ${state.readyPending.size} 个"
+            )
+        }
+    }
+}
+
+@Composable
+private fun PendingRow(file: PendingFile, onRemove: () -> Unit) {
+    val tint = if (file.ready) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.error
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            if (file.isImage) Icons.Default.Image else Icons.Default.Description,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                file.name,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (file.ready) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            Text(
+                file.problem ?: FileIntake.formatSize(file.sizeBytes),
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = tint
+            )
+        }
+        IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = "从列表移除",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 
@@ -719,7 +849,8 @@ private fun TaskCard(task: TaskRecord, onClick: () -> Unit, onLongClick: () -> U
                 )
             }
             val fraction = task.progressFraction
-            if (task.isRunning) {
+            // 排队还没轮到：转圈的进度条会让人误以为在传，排队中只看徽标就够了
+            if (task.isRunning && task.status != TaskStatus.QUEUED) {
                 Spacer(Modifier.height(8.dp))
                 if (fraction != null) {
                     LinearProgressIndicator(
@@ -751,6 +882,9 @@ private fun TaskCard(task: TaskRecord, onClick: () -> Unit, onLongClick: () -> U
 /** 卡片第二行：与状态徽标不重复、且确实有信息量时才有内容。 */
 private fun taskSubtitle(task: TaskRecord): String? = when {
     task.status == TaskStatus.FAILED -> task.errorMessage?.takeIf { it.isNotBlank() }
+
+    // 「排队中」写在徽标里了，再印一遍是重复
+    task.status == TaskStatus.QUEUED -> null
 
     task.isRunning -> task.stageLabel.takeIf { it.isNotBlank() }
 

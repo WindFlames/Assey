@@ -1,5 +1,6 @@
 package io.savant.assey.ui.home
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,5 +43,43 @@ class HomeUiStateTest {
     fun `链接为空时不能提交`() {
         assertFalse(HomeUiState().canSubmitUrl)
         assertTrue(HomeUiState(url = "https://arxiv.org/pdf/1.pdf").canSubmitUrl)
+    }
+
+    @Test
+    fun `待上传列表只把能传的算进提交`() {
+        val pdf = PendingFile("content://docs/1", "论文.pdf", 1024)
+        val image = PendingFile("content://docs/2", "扫描.PNG", 2048)
+        val bad = PendingFile("content://docs/3", "笔记.txt", 10, problem = "不支持的格式")
+        val state = HomeUiState(pending = listOf(pdf, image, bad))
+
+        assertEquals(listOf(pdf, image), state.readyPending)
+        assertEquals(1, state.pendingProblemCount)
+        assertTrue(state.canStartPending)
+        assertTrue(image.isImage)
+        assertFalse(pdf.isImage)
+    }
+
+    @Test
+    fun `列表里没有可传的文件时不能开始`() {
+        assertFalse(HomeUiState().canStartPending)
+
+        val onlyBad = HomeUiState(pending = listOf(PendingFile("content://a", "a.txt", 1, "不支持")))
+        assertFalse(onlyBad.canStartPending)
+    }
+
+    @Test
+    fun `读取文件信息期间不能开始`() {
+        val resolving = HomeUiState(
+            pending = listOf(PendingFile("content://docs/1", "a.pdf", 1)),
+            resolvingFiles = true
+        )
+        assertFalse(resolving.canStartPending)
+    }
+
+    @Test
+    fun `同名同大小视为同一份文件`() {
+        val first = PendingFile("content://docs/1", "论文.pdf", 1024)
+        val again = PendingFile("content://docs/9", "论文.PDF", 1024)
+        assertEquals(first.dedupeKey, again.dedupeKey)
     }
 }

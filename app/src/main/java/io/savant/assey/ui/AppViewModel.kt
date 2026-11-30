@@ -26,6 +26,7 @@ import io.savant.assey.service.TaskService
 import io.savant.assey.ui.home.HomeIntent
 import io.savant.assey.ui.home.HomeUiState
 import io.savant.assey.ui.home.ImportOptionsDraft
+import io.savant.assey.ui.home.PendingFile
 import io.savant.assey.ui.tasks.TaskIntent
 import io.savant.assey.ui.tasks.TaskUiState
 import kotlinx.coroutines.Dispatchers
@@ -218,10 +219,12 @@ class AppViewModel @Inject constructor(
             is HomeIntent.FormulaChanged -> editOptions { it.copy(enableFormula = intent.value) }
             is HomeIntent.TableChanged -> editOptions { it.copy(enableTable = intent.value) }
 
-            is HomeIntent.Import -> {
-                _home.update { it.copy(sheetOpen = false) }
-                importUris(intent.uris, _home.value.options.toParseOptions(language))
-            }
+            is HomeIntent.AddFiles -> addFiles(intent.uris)
+            is HomeIntent.RemovePending ->
+                _home.update { it.copy(pending = it.pending.filterNot { f -> f.uri == intent.uri }) }
+
+            HomeIntent.ClearPending -> _home.update { it.copy(pending = emptyList()) }
+            HomeIntent.StartPending -> startPending()
 
             HomeIntent.SubmitUrl -> {
                 val current = _home.value
@@ -342,102 +345,134 @@ class AppViewModel @Inject constructor(
         importUris(listOf(uri), options)
 
     /**
-     * 批量导入。逐个处理而不是并发：复制文件、建任务都要写 tasks.json，
-     * 串行才不会互相覆盖；重复项直接跳过，避免同一份 PDF 被解析两遍白花一次额度。
+     * 单文件直通（外部「用 Assey 打开」入口）：建任务 → 入队 → 打开任务页。
+     *
+     * 首页的多选不走这里，而是先落到待上传列表，让用户看清都有哪些文件再开始。
      */
     fun importUris(uris: List<Uri>, options: ParseOptions = defaultOptions()) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            val seen = HashSet<String>()
-            var imported = 0
-            var duplicates = 0
-            var failed = 0
-            var lastTaskId: String? = null
-            var firstMessage: String? = null
-
-            for (uri in uris) {
-                if (!seen.add(uri.toString())) {
-                    duplicates++
-                    continue
-                }
-                when (val result = importOne(uri, options)) {
-                    is ImportResult.Imported -> {
-                        imported++
-                        lastTaskId = result.taskId
-                    }
-
-                    is ImportResult.Duplicate -> {
-                        duplicates++
-                        if (firstMessage == null) firstMessage = result.message
-                    }
-
-                    is ImportResult.Failed -> {
-                        failed++
-                        if (firstMessage == null) firstMessage = result.message
-                    }
-                }
+            val files = withContext(Dispatchers.IO) {
+                uris.distinctBy { it.toString() }.map { inspect(it) }
             }
+            val (ready, rejected) = files.partition { it.ready }
+            if (ready.isEmpty()) {
+                _toast.value = rejected.firstOrNull()?.problem ?: "没有可导入的文件"
+                return@launch
+            }
+            // 建任务要连写 N 次 tasks.json，放主线程会卡顿
+            val ids = withContext(Dispatchers.IO) { submit(ready, options) }
+            _toast.value = if (rejected.isEmpty()) null else "已加入 ${ids.size} 个，${rejected.size} 个跳过"
+            ids.lastOrNull()?.let { navigate(NavTarget.Task(it)) }
+        }
+    }
 
-            lastTaskId?.let { navigate(NavTarget.Task(it)) }
-            _toast.value = if (uris.size == 1) {
-                firstMessage
-            } else {
-                buildString {
-                    if (imported > 0) append("已导入 $imported 个")
-                    if (duplicates > 0) {
-                        if (isNotEmpty()) append("，")
-                        append("跳过 $duplicates 个重复")
-                    }
-                    if (failed > 0) {
-                        if (isNotEmpty()) append("，")
-                        append("$failed 个失败")
-                    }
-                }.ifBlank { "没有可导入的文件" }
+    /**
+     * 选择器返回的文件先进「待上传列表」：名字、大小、能不能传都在这里算好。
+     *
+     * 不直接建任务，是因为一次选十几个文件时用户需要先看到列表、剔掉不满意的，
+     * 也不想让「格式不支持」这种问题等到传完才报。
+     */
+    private fun addFiles(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _home.update { it.copy(sheetOpen = true, resolvingFiles = true) }
+        viewModelScope.launch {
+            val inspected = withContext(Dispatchers.IO) {
+                uris.distinctBy { it.toString() }.map { inspect(it) }
+            }
+            _home.update { state ->
+                val seen = state.pending.map { it.dedupeKey }.toMutableSet()
+                val fresh = inspected.filter { seen.add(it.dedupeKey) }
+                state.copy(pending = state.pending + fresh, resolvingFiles = false)
             }
         }
     }
 
-    private suspend fun importOne(uri: Uri, options: ParseOptions): ImportResult {
-        return try {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+    /** 列表里能传的那些一次性建任务、入队；有问题的留在列表里让用户自己删。 */
+    private fun startPending() {
+        val state = _home.value
+        val ready = state.readyPending
+        if (ready.isEmpty()) return
+        val skipped = state.pending.size - ready.size
+        _home.update { it.copy(pending = emptyList(), sheetOpen = false) }
+        viewModelScope.launch {
+            val options = state.options.toParseOptions(settingsStore.snapshot().defaultLanguage)
+            val ids = withContext(Dispatchers.IO) { submit(ready, options) }
+            _toast.value = buildString {
+                append("已加入 ${ids.size} 个任务，按顺序解析")
+                if (skipped > 0) append("，$skipped 个未提交")
             }
-            val name = withContext(Dispatchers.IO) { intake.displayName(uri) }
-            val mime = withContext(Dispatchers.IO) {
-                runCatching { context.contentResolver.getType(uri) }.getOrNull()
-            }
-            val size = withContext(Dispatchers.IO) { intake.sizeOf(uri) }
-            if (size != null && size > Settings.MAX_FILE_BYTES) {
-                return ImportResult.Failed(
-                    "${FileIntake.formatSize(size)} 超过 20MB 限制，已跳过"
-                )
-            }
-            val title = intake.normalizeName(name, mime)
-            duplicateOf(uri, title, size)?.let { existing ->
-                return ImportResult.Duplicate(
-                    "「${existing.title}」已在任务列表中，未重复解析",
-                    existing.id
-                )
-            }
+        }
+    }
+
+    /**
+     * 建任务并逐个投递给前台服务。
+     *
+     * 服务端一次只跑一个（它会自己排队），但这里必须把每一个都投出去——
+     * 早先的做法是「新任务来了就取消上一个」，多选时前面几个会被判成已取消。
+     *
+     * @return 新建任务的 id，顺序与入参一致。
+     */
+    private fun submit(files: List<PendingFile>, options: ParseOptions): List<String> {
+        val current = settingsStore.snapshot()
+        val now = System.currentTimeMillis()
+        return files.mapIndexed { index, file ->
             val record = TaskRecord(
                 id = UUID.randomUUID().toString(),
-                title = title,
+                title = file.name,
                 sourceKind = SourceKind.LOCAL_FILE,
-                sourceUri = uri.toString(),
-                sizeBytes = size ?: 0L,
+                sourceUri = file.uriString,
+                sizeBytes = file.sizeBytes,
                 options = options,
-                status = TaskStatus.DRAFT,
-                autoTranslate = settings.value.autoTranslate && settings.value.translatorReady
+                status = TaskStatus.QUEUED,
+                stageLabel = "排队中",
+                autoTranslate = current.autoTranslate && current.translatorReady,
+                // 任务列表按创建时间倒序，这里把先传的排在前面，
+                // 免得「列表第 1 个文件反而最后才开始」这种看起来像 bug 的顺序
+                createdAt = now - index
             )
             taskModel.add(record)
-            TaskService.startParse(context, record.id)
-            ImportResult.Imported(record.id)
-        } catch (e: Throwable) {
-            ImportResult.Failed("导入失败：${e.userMessage()}")
+            runCatching { TaskService.startParse(context, record.id) }
+                .onFailure { error ->
+                    taskModel.update(record.id, forcePersist = true) {
+                        it.copy(
+                            status = TaskStatus.FAILED,
+                            stageLabel = "启动失败",
+                            errorMessage = error.userMessage()
+                        )
+                    }
+                }
+            record.id
         }
+    }
+
+    /** 读名字、MIME、大小，顺便判定能不能传——判定结果直接写进列表行。 */
+    private suspend fun inspect(uri: Uri): PendingFile {
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        val name = withContext(Dispatchers.IO) { intake.displayName(uri) }
+        val mime = withContext(Dispatchers.IO) {
+            runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        }
+        val size = withContext(Dispatchers.IO) { runCatching { intake.sizeOf(uri) }.getOrNull() }
+        val title = intake.normalizeName(name, mime)
+        val problem = when {
+            !FileIntake.isSupported(name, mime) ->
+                "不支持的格式，可解析 ${FileIntake.SUPPORTED_FORMATS_HINT}"
+
+            duplicateOf(uri, title, size) != null -> "已在任务列表中，不会重复消耗额度"
+            else -> null
+        }
+        return PendingFile(
+            uriString = uri.toString(),
+            name = title,
+            sizeBytes = size ?: 0L,
+            problem = problem
+        )
     }
 
     /**
@@ -512,7 +547,7 @@ class AppViewModel @Inject constructor(
     fun importUrl(url: String, options: ParseOptions = defaultOptions()) {
         val trimmed = url.trim()
         if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
-            _toast.value = "请填写以 http:// 或 https:// 开头的 PDF 链接"
+            _toast.value = "请填写以 http:// 或 https:// 开头的文档链接"
             return
         }
         // 同一个链接重复提交没有意义，直接打开已有任务
@@ -626,13 +661,6 @@ fun Settings.toParseOptions(): ParseOptions = ParseOptions(
     enableTable = enableTable,
     language = defaultLanguage
 )
-
-/** 单次导入的结果，批量导入靠它汇总提示。 */
-private sealed interface ImportResult {
-    data class Imported(val taskId: String) : ImportResult
-    data class Duplicate(val message: String, val taskId: String) : ImportResult
-    data class Failed(val message: String) : ImportResult
-}
 
 /** 任务页里与任务本身无关的页内状态：看的是哪条、停在哪个 tab、删除确认框开着没有。 */
 private data class TaskScreenLocal(

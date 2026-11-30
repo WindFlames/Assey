@@ -46,6 +46,8 @@ enum class DownloadMode(val label: String, val description: String) {
 }
 
 enum class TaskStatus(val label: String) {
+    /** 已入队、等着前面那个跑完。前台服务一次只跑一个任务，多选导入时其余的就停在这里。 */
+    QUEUED("排队中"),
     DRAFT("待处理"),
     COPYING("复制文件"),
     UPLOADING("上传中"),
@@ -58,8 +60,8 @@ enum class TaskStatus(val label: String) {
     CANCELED("已取消");
 
     val isRunning: Boolean
-        get() = this == DRAFT || this == COPYING || this == UPLOADING || this == PARSING ||
-            this == DOWNLOADING || this == EXTRACTING || this == TRANSLATING
+        get() = this == QUEUED || this == DRAFT || this == COPYING || this == UPLOADING ||
+            this == PARSING || this == DOWNLOADING || this == EXTRACTING || this == TRANSLATING
 
     val isTerminal: Boolean
         get() = this == DONE || this == FAILED || this == CANCELED
@@ -230,7 +232,12 @@ data class Settings(
         get() = (chatBaseUrl.isNotBlank() || translatorBaseUrl.isNotBlank()) && chatModel.isNotBlank()
 
     companion object {
-        const val MAX_FILE_BYTES = 20L * 1024 * 1024
+        /**
+         * 轻量接口的硬限制（服务端 10MB / 20 页），超过就必须走精准。
+         *
+         * 本地不再对文件大小设上限：早期那个 20MB 是随手写的，精准接口本身能吃 200MB，
+         * 一部带图的 PPT 很容易顶到线，卡在本地只会让人觉得「明明服务端支持却传不上去」。
+         */
         const val LITE_MAX_FILE_BYTES = 10L * 1024 * 1024
         const val DEFAULT_CHAT_PROMPT =
             "你是一个严谨、简洁的中文助手。回答用 Markdown，代码块标注语言；不确定的地方直说不确定。"

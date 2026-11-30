@@ -1,6 +1,7 @@
 package io.savant.assey.ui.home
 
 import android.net.Uri
+import io.savant.assey.data.files.FileIntake
 import io.savant.assey.domain.MineruModel
 import io.savant.assey.domain.ParseOptions
 import io.savant.assey.domain.Settings
@@ -43,6 +44,31 @@ data class ImportOptionsDraft(
 }
 
 /**
+ * 待上传列表里的一项。
+ *
+ * [problem] 非空表示这个文件传不了（格式不支持 / 已在任务里 / 读不出来），
+ * 原因直接印在列表行里：让用户在点「开始解析」之前就看见，而不是传完才弹一个 toast。
+ *
+ * URI 存成字符串而不是 [Uri]：这份状态全是纯数据，单元测试不需要 Android 运行时。
+ */
+data class PendingFile(
+    val uriString: String,
+    val name: String,
+    val sizeBytes: Long,
+    val problem: String? = null
+) {
+    val uri: Uri get() = Uri.parse(uriString)
+
+    val ready: Boolean get() = problem == null
+
+    /** 同一份文件可能被选中两次而拿到不同的 content URI，用名字+大小认人。 */
+    val dedupeKey: String get() = "${name.lowercase()}|$sizeBytes"
+
+    /** 挑图标用：图片一排图片图标，文档一排文档图标。 */
+    val isImage: Boolean get() = FileIntake.isImage(name)
+}
+
+/**
  * 首页状态：底部导入面板的所有输入、面板展开状态，以及任务卡片的操作弹层。
  *
  * 任务列表与设置不在这里——它们属于 AppViewModel 里的跨页数据，首页只读。
@@ -55,6 +81,10 @@ data class HomeUiState(
     val sheetOpen: Boolean = false,
     val advancedOpen: Boolean = false,
     val options: ImportOptionsDraft = ImportOptionsDraft(),
+    /** 已经选好、还没开始上传的文件；点「开始解析」才建任务。 */
+    val pending: List<PendingFile> = emptyList(),
+    /** 正在读取所选文件的名字与大小，列表先占位。 */
+    val resolvingFiles: Boolean = false,
     /** 长按卡片后弹出的操作表所指向的任务。 */
     val actionTaskId: String? = null,
     /** 正在重命名的任务与草稿；[renameTaskId] 为 null 表示没在改名。 */
@@ -66,6 +96,13 @@ data class HomeUiState(
     val canSubmitUrl: Boolean get() = url.isNotBlank()
 
     val renaming: Boolean get() = renameTaskId != null
+
+    /** 能提交的那些：有问题的文件留在列表里给用户看原因，但不会跟着一起上传。 */
+    val readyPending: List<PendingFile> get() = pending.filter { it.ready }
+
+    val canStartPending: Boolean get() = readyPending.isNotEmpty() && !resolvingFiles
+
+    val pendingProblemCount: Int get() = pending.count { !it.ready }
 
     /** 空名字不让确认，避免标题被改成一片空白。 */
     val canConfirmRename: Boolean
@@ -85,8 +122,13 @@ sealed interface HomeIntent {
     data class FormulaChanged(val value: Boolean) : HomeIntent
     data class TableChanged(val value: Boolean) : HomeIntent
 
-    /** 选择器返回的文件，按当前选项入队。 */
-    data class Import(val uris: List<Uri>) : HomeIntent
+    /** 选择器返回的文件：先落到待上传列表，不立刻建任务。 */
+    data class AddFiles(val uris: List<Uri>) : HomeIntent
+    data class RemovePending(val uri: Uri) : HomeIntent
+    data object ClearPending : HomeIntent
+
+    /** 把列表里能传的那些一次性入队。 */
+    data object StartPending : HomeIntent
     data object SubmitUrl : HomeIntent
 
     data class OpenTask(val id: String) : HomeIntent

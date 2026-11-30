@@ -16,7 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -25,6 +25,12 @@ import javax.inject.Inject
  *  - dataSync 类型，锁屏/切后台继续跑
  *  - 通知栏实时进度 + 取消
  *  - 进程被杀后由 TaskActions 重新拉起并续轮询
+ *
+ * 一次只跑一个任务，其余的排进 [queue] 逐个来。
+ * 早期版本没有队列，多选导入时每来一个新的 start 就 cancel 掉上一个，
+ * 于是只有最后一个能跑完、前面的全被判成「已取消」；文件根本没上传过，
+ * 看起来就像「只有最后一个成功」。任务本身要串行：复制、解析、翻译都会写
+ * tasks.json 与同一份任务目录，并发只会互相踩。
  */
 @AndroidEntryPoint
 class TaskService : Service() {
@@ -35,27 +41,40 @@ class TaskService : Service() {
     @Inject
     lateinit var runner: TaskRunner
 
+    /** 真正干活的协程（IO）；服务销毁时统一取消。 */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var workJob: Job? = null
+
+    /**
+     * 队列泵与状态读写都跑在主线程，[queue] / [active] 因此不需要加锁：
+     * onStartCommand 也在主线程，两边不会同时改。
+     */
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val queue = ArrayDeque<PendingJob>()
+    private var pump: Job? = null
+    private var active: PendingJob? = null
+    private var activeJob: Job? = null
     private var notifyJob: Job? = null
     private var foregroundStarted = false
-    private var activeTaskId: String? = null
-    private var runGeneration = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        startNotificationLoop()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action
-        if (action == ACTION_CANCEL) {
-            val id = intent.getStringExtra(EXTRA_TASK_ID)
-            // 只取消当前正在跑的任务，避免旧通知误杀新任务
-            if (id == null || id == activeTaskId) {
-                val job = workJob
-                if (job != null) job.cancel() else stopSelf()
+        when (intent?.action) {
+            ACTION_CANCEL -> {
+                cancelWork(intent.getStringExtra(EXTRA_TASK_ID))
+                if (active == null && queue.isEmpty()) stopForegroundCompat()
+                return START_NOT_STICKY
             }
-            return START_NOT_STICKY
+
+            ACTION_START -> Unit
+            else -> return START_NOT_STICKY
         }
-        if (action != ACTION_START) return START_NOT_STICKY
 
         val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: run {
             stopSelf()
@@ -67,7 +86,7 @@ class TaskService : Service() {
 
         val task = taskModel.get(taskId)
         val notification = if (task != null) {
-            Notifications.build(this, task)
+            Notifications.build(this, task, queued = queue.size)
         } else {
             Notifications.fallback(this, "Assey", "准备任务…")
         }
@@ -89,40 +108,89 @@ class TaskService : Service() {
                     errorMessage = "系统拒绝启动后台任务，请保持 App 在前台后重试"
                 )
             }
-            stopSelf()
+            if (active == null && queue.isEmpty()) stopSelf()
             return START_NOT_STICKY
         }
 
-        workJob?.cancel()
-        notifyJob?.cancel()
-        activeTaskId = taskId
-        val generation = ++runGeneration
+        enqueue(PendingJob(taskId, mode))
+        return START_NOT_STICKY
+    }
 
-        workJob = scope.launch {
-            try {
-                runner.run(taskId, mode)
-            } finally {
-                // 只有最新一次启动才能收尾，避免旧任务（或同一任务的重试）杀掉新任务
-                if (generation == runGeneration) {
-                    activeTaskId = null
-                    stopForegroundCompat()
-                }
+    /** 入队；同一个任务（同模式）不重复排队，正在跑的也不会被再插一份。 */
+    private fun enqueue(job: PendingJob) {
+        if (active == job || queue.contains(job)) return
+        queue.addLast(job)
+        if (pump?.isActive != true) pump = mainScope.launch { drain() }
+    }
+
+    /** 逐个取队首执行：等一个跑完（或被取消）再启动下一个。 */
+    private suspend fun drain() {
+        while (true) {
+            val next = queue.removeFirstOrNull() ?: break
+            active = next
+            val running = scope.launch { runner.run(next.taskId, next.mode) }
+            activeJob = running
+            // 队列里的任务此刻才开始复制，把「排队中」换成真实阶段由 runner 负责
+            running.join()
+            activeJob = null
+            active = null
+        }
+        stopForegroundCompat()
+    }
+
+    /**
+     * 取消：正在跑的直接掐协程（runner 会把任务标成已取消并清目录）；
+     * 还在排队的直接摘出去——它从来没开始过，runner 永远不会碰它，
+     * 得在这里补一次「已取消」，否则会一直停在排队中。
+     */
+    private fun cancelWork(taskId: String?) {
+        val running = active
+        if (taskId == null || running == null || running.taskId == taskId) {
+            activeJob?.cancel()
+        }
+        if (taskId == null) {
+            val dropped = queue.toList()
+            queue.clear()
+            dropped.forEach { markCanceled(it.taskId) }
+            return
+        }
+        val dropped = queue.filter { it.taskId == taskId }
+        if (dropped.isNotEmpty()) {
+            queue.removeAll { it.taskId == taskId }
+            dropped.forEach { markCanceled(it.taskId) }
+        }
+    }
+
+    private fun markCanceled(taskId: String) {
+        taskModel.update(taskId, forcePersist = true) {
+            if (it.status != TaskStatus.QUEUED) {
+                it
+            } else {
+                it.copy(
+                    status = TaskStatus.CANCELED,
+                    stageLabel = "已取消",
+                    errorKind = null,
+                    errorMessage = null
+                )
             }
         }
+    }
 
-        notifyJob = scope.launch {
+    /** 通知栏跟着当前任务走；一次订阅，服务存续期间一直有效。 */
+    private fun startNotificationLoop() {
+        if (notifyJob?.isActive == true) return
+        notifyJob = mainScope.launch {
             var lastUpdate = 0L
-            taskModel.tasks.collectLatest { list ->
-                val current = list.firstOrNull { it.id == taskId } ?: return@collectLatest
+            taskModel.tasks.collect { list ->
+                val id = active?.taskId ?: return@collect
+                val current = list.firstOrNull { it.id == id } ?: return@collect
                 val now = System.currentTimeMillis()
                 if (now - lastUpdate >= 500 || current.status.isTerminal) {
                     lastUpdate = now
-                    Notifications.update(this@TaskService, current)
+                    Notifications.update(this@TaskService, current, queued = queue.size)
                 }
             }
         }
-
-        return START_NOT_STICKY
     }
 
     private fun stopForegroundCompat() {
@@ -137,11 +205,15 @@ class TaskService : Service() {
     }
 
     override fun onDestroy() {
-        workJob?.cancel()
-        notifyJob?.cancel()
+        activeJob?.cancel()
+        pump?.cancel()
+        mainScope.cancel()
         scope.cancel()
         super.onDestroy()
     }
+
+    /** 排队中的一项：任务 id + 做什么。同 id 不同模式算两件事（例如重试与翻译）。 */
+    private data class PendingJob(val taskId: String, val mode: TaskRunner.Mode)
 
     companion object {
         const val ACTION_START = "io.savant.assey.action.START"

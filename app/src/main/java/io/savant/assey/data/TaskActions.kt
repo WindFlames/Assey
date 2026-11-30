@@ -48,6 +48,9 @@ class TaskActions @Inject constructor(
 
         tasks.running().forEach { task ->
             when (task.status) {
+                // 排队只是一份内存里的队列，进程一走就没了；这些文件一个字节都没上传过
+                TaskStatus.QUEUED -> markUnsent(task.id)
+
                 TaskStatus.PARSING, TaskStatus.DOWNLOADING -> {
                     if (task.resumeToken != null && task.backendId != null) {
                         TaskService.startResume(context, task.id)
@@ -143,6 +146,18 @@ class TaskActions @Inject constructor(
                 stageLabel = "已中断",
                 errorKind = "INTERRUPTED",
                 errorMessage = "任务在后台被系统中断，请重新提交（已上传内容不会保留）"
+            )
+        }
+    }
+
+    /** 排队还没轮到就退出了 App：没消耗额度，重试即可重新排上。 */
+    private fun markUnsent(taskId: String) {
+        tasks.update(taskId, forcePersist = true) {
+            it.copy(
+                status = TaskStatus.FAILED,
+                stageLabel = "未开始",
+                errorKind = "INTERRUPTED",
+                errorMessage = "排队中的任务在 App 退出后没有继续，点重试即可重新提交"
             )
         }
     }

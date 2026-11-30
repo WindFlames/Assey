@@ -30,7 +30,7 @@ object Notifications {
         manager.createNotificationChannel(channel)
     }
 
-    fun build(context: Context, task: TaskRecord): Notification {
+    fun build(context: Context, task: TaskRecord, queued: Int = 0): Notification {
         val openIntent = PendingIntent.getActivity(
             context,
             1,
@@ -53,8 +53,8 @@ object Notifications {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("Assey · ${task.displayStatus}")
-            .setContentText(contentText(task))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(contentText(task)))
+            .setContentText(contentText(task, queued))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(contentText(task, queued)))
             .setContentIntent(openIntent)
             .setOnlyAlertOnce(true)
             .setOngoing(task.isRunning)
@@ -75,9 +75,9 @@ object Notifications {
         return builder.build()
     }
 
-    fun update(context: Context, task: TaskRecord) {
+    fun update(context: Context, task: TaskRecord, queued: Int = 0) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, build(context, task))
+        manager.notify(NOTIFICATION_ID, build(context, task, queued))
     }
 
     fun cancel(context: Context) {
@@ -85,7 +85,8 @@ object Notifications {
         manager.cancel(NOTIFICATION_ID)
     }
 
-    private fun contentText(task: TaskRecord): String {
+    /** 「任务进度 · 还有 N 个排队」——多选导入时用户能在通知栏看到总量。 */
+    private fun contentText(task: TaskRecord, queued: Int): String {
         val builder = StringBuilder()
         if (task.stageLabel.isNotBlank()) builder.append(task.stageLabel)
         if (task.pagesTotal > 0) {
@@ -96,6 +97,7 @@ object Notifications {
             builder.append("${task.bytesDone * 100 / task.bytesTotal}%")
         }
         if (builder.isEmpty()) builder.append(task.title)
+        if (queued > 0) builder.append("　（还有 $queued 个排队）")
         return builder.toString()
     }
 

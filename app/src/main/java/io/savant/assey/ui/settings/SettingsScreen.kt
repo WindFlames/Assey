@@ -303,9 +303,9 @@ private fun ParserSection(state: SettingsUiState, onIntent: (SettingsIntent) -> 
         optionLabel = { it.label },
         optionDescription = { kind ->
             when (kind) {
-                ParserKind.AUTO -> "有 Token 走精准（≤20MB），否则轻量（≤10MB，无图片）"
-                ParserKind.PRECISION -> "MinerU 精准解析，返回 Markdown + 图片"
-                ParserKind.LITE -> "免 Token，仅 Markdown，单文件 ≤10MB / ≤20 页"
+                ParserKind.AUTO -> "有 Token 走精准（服务端 ≤200MB），否则轻量（≤10MB，无图片）"
+                ParserKind.PRECISION -> "MinerU 精准解析，返回 Markdown + 图片，本地不限制文件大小"
+                ParserKind.LITE -> "免 Token，仅 Markdown，服务端限 ≤10MB / ≤20 页"
             }
         },
         onSelect = { onIntent(SettingsIntent.ParserKindChanged(it)) }

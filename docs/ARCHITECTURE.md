@@ -14,7 +14,7 @@ Assey 是一个个人自用的单文档工具：**PDF → Markdown → 中文**�
 明确要做：
 
 - 系统文件选择器、分享菜单、远程链接三种入口
-- MinerU 精准解析（带图片）与免 Token 轻量解析
+- MinerU 精准解析（带图片）与免 Token 轻量解析，输入支持 PDF / Word / PPT / 图片
 - 前台服务保障锁屏/切后台不中断，进程被杀后可续轮询
 - 原文与译文都保留，可预览、导出、分享
 - 后端可替换，新增后端不改 UI / ViewModel / 流水线
@@ -144,21 +144,50 @@ DRAFT
 
 ## 4. 导入流程
 
+### 待上传列表（首页多选）
+
+首页不「选完就传」，而是先把文件摆进一张列表，确认后再统一入队：
+
+1. 选择器返回 `List<Uri>` → `HomeIntent.AddFiles`。
+2. `AppViewModel.addFiles` 在 IO 上逐个读名字 / MIME / 大小（`inspect`），写成
+   `PendingFile(uriString, name, sizeBytes, problem)`；`problem` 非空表示这份文件传不了
+   （格式不支持、已在任务列表中），原因直接显示在列表行里。
+3. 列表按「名字+大小」去重（同一份文件可能拿到不同的 content URI），可逐条移除、可清空。
+4. 点「开始解析」→ `startPending`：只提交 `ready` 的那部分，其余留在列表里；
+   关面板、清空列表、按列表顺序建任务并入队。
+
 ### 本地文件 / 分享
 
 1. `MainActivity` 处理 `ACTION_SEND` / `ACTION_VIEW`，取出 `Uri`。
-2. `AppViewModel.importUri` / `importUris`（文件选择器支持多选；首页通过 `HomeIntent.Import` 转发到这里）：
+2. `AppViewModel.importUri` / `importUris`：单文件直通，跳过待上传列表。
    - 尝试 `takePersistableUriPermission`，保证后台服务仍能读。
-   - 读取文件名、MIME、大小；**超过 20MB 直接拒绝，不复制、不上传**。
+   - 读取文件名、MIME、大小；**本地不设体积上限**（早期那个 20MB 只是随手写的占位，
+     精准接口本身能吃 200MB），能不能传由后端能力决定。
    - 重复判定：同一文档 URI，或「文件名 + 大小」一致的任务已存在时**不解析**，提示并跳到已有任务；
-     失败/取消的任务不算重复。多选时逐个串行导入，避免并发写 `tasks.json`。
-   - 创建 `TaskRecord(DRAFT)`，写入 `TaskStore`。
-   - `TaskService.startParse` 启动前台服务。
+     失败/取消的任务不算重复。
+   - 创建 `TaskRecord(QUEUED)`，写入 `TaskStore`，然后 `TaskService.startParse` 入队。
 3. `TaskRunner.parse`：
-   - `FileIntake.copyTo` 以流式方式复制 `content://` 到任务目录，边复制边回调字节进度，并在复制过程中再次强制 20MB 上限。
-   - `ParserFactory.select` 根据 Token、设置、文件大小选择后端。
+   - `FileIntake.copyTo` 以 64KB 为单位流式复制 `content://` 到任务目录，边复制边回调字节进度；
+     全程不进内存，也不设中断阈值。
+   - `ParserFactory.select` 根据 Token、设置、文件大小选择后端，并按文件名后缀校验格式
+     是否落在该后端的能力范围内（`.doc` / `.ppt` 只有精准能解析）。
    - 调用 `DocumentParser.parse`，通过 `ParseProgress` 更新状态与 `resumeToken`。
    - 结果统一落成 `full.md` + 可选资源目录。
+
+### 任务队列（`TaskService`）
+
+前台服务一次只跑一个任务，其余排队：
+
+- `onStartCommand` 只负责入队（`PendingJob(taskId, mode)`，同 id 同模式不重复），
+  队列泵 `drain()` 在主线程逐个取队首，任务本身在 IO 协程里跑，`join()` 完再取下一个。
+- 早期版本没有队列：每来一个新的 start 就 `cancel()` 上一个，多选导入时只有最后一个能跑完，
+  前面几个全被判成「已取消」，看起来就是「只传成功了最后一个」。
+- 为什么必须串行：复制、解析、翻译都会写 `tasks.json` 与同一份任务目录，并发只会互相踩。
+- 取消：正在跑的掐协程（`TaskRunner` 负责标已取消并清目录）；还在排队的直接从队列摘掉，
+  由服务补一次 `CANCELED`——它从来没开始过，`TaskRunner` 不会碰它。
+- 通知栏跟着当前任务，并在文案里补「还有 N 个排队」；队列空了才 `stopForeground` + `stopSelf`。
+- 进程退出会丢掉整个队列，冷启动时 `TaskActions.recoverInterrupted` 把 `QUEUED` 标成
+  「未开始 / 可重试」，不会假装还在跑。
 
 ### 远程链接
 
@@ -184,14 +213,16 @@ DRAFT
 1. `POST /api/v1/agent/parse/file` 或 `POST /api/v1/agent/parse/url`。
 2. 轮询 `GET /api/v1/agent/parse/{task_id}`。
 3. 取 `data.markdown_url` 下载 Markdown。
-4. 限制：单文件 ≤10MB、≤20 页、无图片。
+4. 限制：单文件 ≤10MB、≤20 页、无图片；格式只认 PDF / 图片 / docx / pptx。
+5. 与精准的差异：`.doc`、`.ppt` 这两个老二进制格式轻量接口不认，`ParserFactory.select`
+   会直接拦下并提示配置 Token 或另存为 docx / pptx，不必等上传完再让服务端回 -60002。
 
 ### 错误归一化
 
 所有后端必须把 HTTP / 业务错误转换成 `core/Errors.kt` 中的类型：
 
 - `AuthError`：401/403、Token 无效
-- `FileTooLarge`：超过 20MB / 10MB
+- `FileTooLarge`：请求体超过后端限制（本地不再预判大小）
 - `PageLimitExceeded`：页数超限
 - `RateLimited`：429
 - `NetworkError`：超时、断网、DNS
@@ -351,11 +382,13 @@ chunks.joinToString("") { it.text + it.joiner } == source
 ### 导入
 
 - [ ] 文件选择器选 PDF 能创建任务并开始解析
-- [ ] 一次多选多份 PDF，全部建任务并依次解析
-- [ ] 再选同一份 PDF 时跳过并提示，不产生第二条任务
+- [ ] 多选多份文件：列表里逐条显示名称/大小，可单条移除，点「开始解析 N 个」后才开始
+- [ ] 多选多份文件：全部依次跑完（不是只有最后一个），前面的不会被判成已取消
+- [ ] 队列中的任务显示「排队中」，可在任务页取消，取消后自动接上下一个
+- [ ] 再选同一份 PDF 时列表里标记「已在任务列表中」，不产生第二条任务
 - [ ] 从其他 App 分享 PDF 能进入并自动开始
 - [ ] 粘贴 `https://...pdf` 能创建远程任务
-- [ ] 超过 20MB 的文件被拒绝，且没有上传请求
+- [ ] 大文件（>20MB）在本地不被拦截；超出后端能力时由后端提示
 - [ ] 分享进来的 `content://` 在切后台后仍可读
 
 ### 解析

@@ -164,6 +164,7 @@ fun TaskScreen(
 @Composable
 private fun RunningContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
     val fraction = task.progressFraction
+    val queued = task.status == TaskStatus.QUEUED
     Column(
         Modifier
             .fillMaxSize()
@@ -190,16 +191,20 @@ private fun RunningContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
                         )
                     }
                 }
-                if (fraction != null) {
-                    LinearProgressIndicator(
-                        progress = { fraction },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                // 排队中还没有任何进度可言，别画一条转圈的进度条假装在干活
+                if (!queued) {
+                    if (fraction != null) {
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                 }
                 Text(
-                    task.stageLabel.ifBlank { "处理中…" },
+                    if (queued) "前面还有任务在解析，轮到它会自动开始；也可以直接取消"
+                    else task.stageLabel.ifBlank { "处理中…" },
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
