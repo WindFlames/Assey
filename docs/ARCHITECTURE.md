@@ -70,7 +70,8 @@ Assey 是一个个人自用的单文档工具：**PDF → Markdown → 中文**�
 | 后端接口 + 工厂 | 后端专有参数（`batch_id`、`chat_template_kwargs`）不进入领域模型和 UI |
 | 翻译引擎与 HTTP 解耦 | 保护/分块/校验可用纯 JVM 单测覆盖，不依赖 Android |
 | Markdown 交给 huarangmeng 引擎 | CommonMark 0.31.2 全量 + GFM + 代码高亮 + LaTeX + 流式增量，自研那套只能覆盖论文常见结构；`MarkdownDocument` / `MarkdownBubble` 两个出口分别管整页与气泡 |
-| 图片只读落盘副本 | 解析结果的图片就在任务目录里，`BitmapFactory` 采样解码即可，不引入图片缓存层，也不加载外链图片 |
+| Markdown 图片交给 Coil | 引擎自带的默认实现把 Markdown 里的原始路径直接丢给 `AsyncImage`，而 MinerU 产出的是 `images/0.jpg` 这种相对路径，Coil 只会去进程工作目录找，于是全挂；`MarkdownComponents.image` 插槽里先按 md 所在目录解析成绝对文件，再交给 Coil，网络图/`data:` 原样通过 |
+| 原文/译文用胶囊开关 | 二选一的场景不需要 `TabRow` 的整行宽度和下划线；`PillSwitch` 把可选的 `PillSwitchOption(label, icon)`（图标可选）摆在一颗药丸里，越界索引自动收口，段数不限 |
 
 ### UI 状态约定（UiState）
 
@@ -109,6 +110,11 @@ XxxViewModel   StateFlow<XxxUiState> 是唯一写入口，协程跟随 viewModel
 - **页内开关也进状态**：导入面板、历史会话面板、删除确认框这些「纯视觉」开关同样放进 `UiState`，
   好处是旋转屏幕不丢、返回栈重建后与业务状态一致；只有真正的瞬时渲染细节（滚动位置、
   `AnimatedVisibility` 的中间帧）才留在组合函数里。
+- **设置页分两层**：`section` 决定渲染根列表还是某个子页。解析 / Token / 翻译 / 对话各占一页，
+  根列表只放四行摘要（当前值），「哪块没配好」一眼可见；`Back` 在子页先回列表，只有列表上
+  有未保存修改时才弹放弃确认，改到一半点进另一页不会丢草稿。
+- **列表项的操作也进状态**：首页长按选中的任务、重命名草稿、待确认删除的 id 都放在 `HomeUiState`，
+  旋转屏幕或从任务页返回时不会把正在编辑的重命名弄丢。
 
 ## 3. 关键数据模型
 
@@ -304,6 +310,12 @@ chunks.joinToString("") { it.text + it.joiner } == source
   `下载/Assey/<标题>/full.md` 是否还在（只查这一个文件），缺失时页面顶部提示并给出
   「重新保存到下载目录」，用私有副本重新发布。
 - 删除任务、重新解析会同步清掉已发布的目录；目录名沿用标题，与导出的 md 同名。
+- **重命名会连目录一起改**：`TaskActions.rename` 改标题后调 `ResultPublisher.renameRoot`，
+  把该目录下所有文件的 `RELATIVE_PATH` 前缀换掉（MediaStore 里没有「文件夹」实体，只能逐条改）。
+  全部成功才算成功，中途失败会把已改的改回去——半套目录名比不改更难找。个别 ROM 不允许改
+  这个字段时只改显示名，界面上明说「下载目录未能同步改名」。
+- 首页任务卡片：左滑触发删除确认，长按弹出「重命名 / 删除任务与文件」。滑动本身不把卡片划走，
+  确认且数据删除后列表项自然消失；否则松手回弹，避免出现「卡片没了但文件还在」的错觉。
 - 导出统一走 `MediaStore.Downloads`，目录 `下载/Assey`；`minSdk 35` 无需存储权限。
 - 单 Markdown：`<标题>.md` / `<标题>.zh.md`。
 - ZIP：包含 `full.md`、可选的 `translated.md`、`images/` 等资源，保持相对路径。
@@ -326,6 +338,13 @@ chunks.joinToString("") { it.text + it.joiner } == source
 - Android 13+ 启动时请求 `POST_NOTIFICATIONS`。
 - 任务取消会清理临时文件；翻译阶段取消保留解析结果。
 - 所有用户可见错误为中文。
+- 更新检查（`data/update/UpdateChecker`）：冷启动请求 GitHub 的 `releases/latest`，单独压
+  8 秒总超时（共享 client 的 120 秒读超时是给 SSE 的）；非 2xx、断网、限流、被墙一律返回
+  「没有更新」，不弹错误。版本比较用 `core/Version.kt` 的 `compareVersions`：去 `v` 前缀、
+  按数字逐段比、段数不足补 0、预发布后缀（`1.3.0-rc1`）不算更新。
+- 「只提示一次」按版本记：`assey_update` 里存 `prompted_version`，值与 release 版本相同就不再弹；
+  记账发生在弹出之前，进程被杀也不会下次再弹。提示框挂在 `AsseyRoot` 的 NavHost 之外，
+  停在哪个页面都浮得上来。
 
 ## 10. 验收清单
 
@@ -385,6 +404,12 @@ chunks.joinToString("") { it.text + it.joiner } == source
 - [ ] 「测试翻译服务」能返回示例译文
 - [ ] 「测试对话服务」能返回模型回复；改了端点/模型/Key 后旧结论自动消失
 - [ ] 改了没保存就返回（含系统返回键），会先提示「放弃未保存的修改？」
+
+### 更新
+
+- [ ] 有比当前版本更新的 release 时，冷启动弹一次提示，显示当前/最新版本与摘要
+- [ ] 点「以后再说」后，同一版本不再弹；换新版本后还会再弹一次
+- [ ] 断网、GitHub 不可达时没有任何报错或弹窗
 
 ## 11. 简化说明
 

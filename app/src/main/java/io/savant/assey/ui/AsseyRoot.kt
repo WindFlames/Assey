@@ -11,7 +11,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import io.savant.assey.BuildConfig
 import io.savant.assey.ui.chat.ChatRoute
+import io.savant.assey.ui.components.AppUpdateDialog
 import io.savant.assey.ui.home.HomeRoute
 import io.savant.assey.ui.settings.SettingsRoute
 import io.savant.assey.ui.tasks.TaskRoute
@@ -36,6 +38,7 @@ fun AsseyRoot(app: AppViewModel) {
     val navController = rememberNavController()
     val settings by app.settings.collectAsState()
     val toast by app.toast.collectAsState()
+    val update by app.update.collectAsState()
     val snackbarHost = remember { SnackbarHostState() }
 
     LaunchedEffect(toast) {
@@ -96,5 +99,15 @@ fun AsseyRoot(app: AppViewModel) {
                 onBack = { app.back() }
             )
         }
+    }
+
+    // 更新提示挂在导航之外：不管停在哪个页面，冷启动查到新版都会浮在上面
+    update?.let { latest ->
+        AppUpdateDialog(
+            update = latest,
+            currentVersion = BuildConfig.VERSION_NAME,
+            onOpen = { app.onUpdateIntent(UpdateIntent.Open) },
+            onDismiss = { app.onUpdateIntent(UpdateIntent.Dismiss) }
+        )
     }
 }

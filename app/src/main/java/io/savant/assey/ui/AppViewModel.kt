@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.savant.assey.BuildConfig
 import io.savant.assey.core.userMessage
 import io.savant.assey.data.TaskActions
 import io.savant.assey.data.export.ResultPublisher
@@ -14,6 +15,8 @@ import io.savant.assey.data.export.Exporter
 import io.savant.assey.data.files.FileIntake
 import io.savant.assey.data.model.TaskModel
 import io.savant.assey.data.store.SettingsStore
+import io.savant.assey.data.update.AppUpdate
+import io.savant.assey.data.update.UpdateChecker
 import io.savant.assey.domain.ParseOptions
 import io.savant.assey.domain.Settings
 import io.savant.assey.domain.SourceKind
@@ -67,6 +70,15 @@ sealed interface NavTarget {
     data object Back : NavTarget
 }
 
+/** 新版本提示框上的两个动作。 */
+enum class UpdateIntent {
+    /** 去 GitHub release 页面下载。 */
+    Open,
+
+    /** 以后再说：关掉就行，下一个版本发布前不再提。 */
+    Dismiss
+}
+
 /**
  * 首页 / 任务页 / 设置页共用的 ViewModel。
  *
@@ -81,7 +93,8 @@ class AppViewModel @Inject constructor(
     private val intake: FileIntake,
     private val exporter: Exporter,
     private val publisher: ResultPublisher,
-    private val taskActions: TaskActions
+    private val taskActions: TaskActions,
+    private val updateChecker: UpdateChecker
 ) : ViewModel() {
 
     val settings: StateFlow<Settings> = settingsStore.state
@@ -116,9 +129,43 @@ class AppViewModel @Inject constructor(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskUiState())
 
-    /** 冷启动只跑一次：清理孤儿目录 + 续上被系统打断的任务。 */
+    /** 有更新时交给根组件弹一次提示；用户点掉后置空。 */
+    private val _update = MutableStateFlow<AppUpdate?>(null)
+    val update: StateFlow<AppUpdate?> = _update.asStateFlow()
+
+    /** 冷启动只跑一次：清理孤儿目录 + 续上被系统打断的任务 + 问一次有没有新版。 */
     init {
         taskActions.recoverInterrupted()
+        checkForUpdate()
+    }
+
+    /**
+     * 查一次 GitHub Release。全部失败路径都静默——没网、被墙、限流都只是「没有更新」。
+     * 同一个版本只弹一次，靠 [UpdateChecker.shouldPrompt] 挡住。
+     */
+    private fun checkForUpdate() {
+        viewModelScope.launch {
+            val latest = updateChecker.latest(BuildConfig.VERSION_NAME) ?: return@launch
+            if (!updateChecker.shouldPrompt(latest.version)) return@launch
+            // 弹出前就记账：进程被杀掉也不会下次再弹一遍
+            updateChecker.markPrompted(latest.version)
+            _update.value = latest
+        }
+    }
+
+    fun onUpdateIntent(intent: UpdateIntent) {
+        val target = _update.value
+        _update.value = null
+        if (intent == UpdateIntent.Open && target != null) {
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(target.url))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }.onFailure {
+                _toast.value = "没有可用的浏览器，请手动打开 ${target.url}"
+            }
+        }
     }
 
     /**
@@ -185,7 +232,62 @@ class AppViewModel @Inject constructor(
             is HomeIntent.OpenTask -> openTask(intent.id)
             HomeIntent.OpenChat -> openChat()
             HomeIntent.OpenSettings -> openSettings()
+
+            is HomeIntent.ShowActions -> _home.update { it.copy(actionTaskId = intent.taskId) }
+            HomeIntent.DismissActions -> _home.update { it.copy(actionTaskId = null) }
+
+            HomeIntent.StartRename -> {
+                val id = _home.value.actionTaskId ?: return
+                val title = taskModel.get(id)?.title ?: return
+                _home.update {
+                    it.copy(actionTaskId = null, renameTaskId = id, renameDraft = title)
+                }
+            }
+
+            is HomeIntent.RenameDraftChanged ->
+                _home.update { it.copy(renameDraft = intent.value) }
+
+            HomeIntent.ConfirmRename -> confirmRename()
+            HomeIntent.CancelRename -> _home.update { it.copy(renameTaskId = null, renameDraft = "") }
+
+            is HomeIntent.RequestDelete -> {
+                val id = intent.taskId ?: _home.value.actionTaskId ?: return
+                _home.update { it.copy(actionTaskId = null, deleteTaskId = id) }
+            }
+
+            HomeIntent.ConfirmDelete -> {
+                val id = _home.value.deleteTaskId
+                _home.update { it.copy(deleteTaskId = null) }
+                if (id != null) deleteFromHome(id)
+            }
+
+            HomeIntent.DismissDelete -> _home.update { it.copy(deleteTaskId = null) }
         }
+    }
+
+    private fun confirmRename() {
+        val state = _home.value
+        val id = state.renameTaskId ?: return
+        val result = taskActions.rename(id, state.renameDraft)
+        _home.update { it.copy(renameTaskId = null, renameDraft = "") }
+        if (result == null) {
+            _toast.value = "重命名失败：任务已不存在"
+            return
+        }
+        if (result.unchanged) return
+        _toast.value = when {
+            result.folderMoved -> "已重命名为「${result.title}」，下载目录同步改名"
+            taskModel.get(id)?.publishedPath != null ->
+                "已重命名为「${result.title}」，下载目录未能同步改名"
+
+            else -> "已重命名为「${result.title}」"
+        }
+    }
+
+    /** 首页直接删任务：就停在这一页，不导航。 */
+    private fun deleteFromHome(taskId: String) {
+        taskActions.delete(taskId)
+        _toast.value = "已删除任务及其解析结果"
     }
 
     private inline fun editOptions(block: (ImportOptionsDraft) -> ImportOptionsDraft) {
@@ -462,6 +564,7 @@ class AppViewModel @Inject constructor(
             .onFailure { _toast.value = "启动翻译失败：${it.userMessage()}" }
     }
 
+    /** 任务页的删除：删完回首页，页面本身已经不存在了。 */
     fun delete(taskId: String) {
         taskActions.delete(taskId)
         navigate(NavTarget.Home)

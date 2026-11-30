@@ -16,12 +16,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,11 +34,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -59,6 +58,8 @@ import io.savant.assey.domain.TranslateStatus
 import io.savant.assey.ui.AppViewModel
 import io.savant.assey.ui.PublicationState
 import io.savant.assey.ui.components.MarkdownDocument
+import io.savant.assey.ui.components.PillSwitch
+import io.savant.assey.ui.components.PillSwitchOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -351,18 +352,15 @@ private fun ColumnScope.DoneContent(
     }
 
     if (state.hasTranslation) {
-        PrimaryTabRow(selectedTabIndex = state.tab) {
-            Tab(
-                selected = state.tab == 0,
-                onClick = { onIntent(TaskIntent.SelectTab(0)) },
-                text = { Text("原文") }
-            )
-            Tab(
-                selected = state.tab == 1,
-                onClick = { onIntent(TaskIntent.SelectTab(1)) },
-                text = { Text("中文译文") }
-            )
-        }
+        // 胶囊开关比 Tab 轻，也不占满整行；居中放着，一眼能看出这是「切哪一份」的开关
+        PillSwitch(
+            options = contentSwitchOptions,
+            selectedIndex = state.tab,
+            onSelect = { onIntent(TaskIntent.SelectTab(it)) },
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(top = 6.dp, bottom = 4.dp)
+        )
     }
 
     if (state.publication == PublicationState.MISSING) {
@@ -422,7 +420,10 @@ private fun ColumnScope.DoneContent(
         else -> MarkdownDocument(
             markdown = markdown.orEmpty(),
             assetsDir = task.assetsPath?.let(::File),
-            modifier = Modifier.weight(1f)
+            // 正文贴着屏幕边缘读起来很挤，左右各留一栏；滚动容器在内部，边距不会随滚动消失
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         )
     }
 }
@@ -461,6 +462,15 @@ private fun MissingPublishedCard(task: TaskRecord, onIntent: (TaskIntent) -> Uni
 private fun publishedLabel(path: String?): String =
     "下载/" + path.orEmpty().removePrefix("Download/").trimEnd('/')
 
+/**
+ * 任务页顶部的译文切换。放到文件级：图标与文案都是常量，
+ * 留在组合函数里会每次重组新建一个列表。
+ */
+private val contentSwitchOptions = listOf(
+    PillSwitchOption("原文", Icons.AutoMirrored.Outlined.Article),
+    PillSwitchOption("译文", Icons.Outlined.Translate)
+)
+
 @Composable
 private fun ActionRow(translated: Boolean, onIntent: (TaskIntent) -> Unit) {
     Row(
@@ -486,7 +496,7 @@ private fun ActionRow(translated: Boolean, onIntent: (TaskIntent) -> Unit) {
             Text("分享", fontSize = 12.sp)
         }
         TextButton(onClick = { onIntent(TaskIntent.Retranslate) }) {
-            Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text("重新翻译", fontSize = 12.sp)
         }
