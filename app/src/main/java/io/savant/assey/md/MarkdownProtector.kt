@@ -139,7 +139,7 @@ class MarkdownProtector {
         while (p + n < src.length && src[p + n] == c) n++
         if (n < 3) return null
 
-        var lineEnd = src.indexOf('\n', p)
+        val lineEnd = src.indexOf('\n', p)
         if (lineEnd < 0) return src.length - i
 
         var pos = lineEnd + 1
@@ -177,7 +177,7 @@ class MarkdownProtector {
         val lineEnd = src.indexOf('\n', bracketStart)
         val limit = if (lineEnd < 0) src.length else lineEnd
         val closeBracket = src.indexOf(']', bracketStart + 1)
-        if (closeBracket < 0 || closeBracket > limit) return null
+        if (closeBracket !in 0..limit) return null
         if (closeBracket + 1 >= src.length || src[closeBracket + 1] != '(') return null
 
         var depth = 0

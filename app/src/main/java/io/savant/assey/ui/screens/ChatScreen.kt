@@ -42,12 +42,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -93,7 +95,7 @@ fun ChatScreen(
 
     val session = sessions.firstOrNull { it.id == activeId }
     var input by rememberSaveable { mutableStateOf("") }
-    var showHistory by rememberSaveable { mutableStateOf(false) }
+    val historySheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -145,7 +147,9 @@ fun ChatScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showHistory = true }) {
+                    IconButton(onClick = { scope.launch {
+                        historySheetState.expand()
+                    } }) {
                         Icon(Icons.Default.History, contentDescription = "历史对话")
                     }
                     IconButton(onClick = chat::newSession) {
@@ -220,21 +224,24 @@ fun ChatScreen(
         }
     }
 
-    if (showHistory) {
         ModalBottomSheet(
-            onDismissRequest = { showHistory = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            onDismissRequest = { scope.launch {
+                historySheetState.hide()
+            } },
+            sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
         ) {
             HistorySheet(
                 sessions = sessions,
                 activeId = activeId,
                 onOpen = { id ->
                     chat.open(id)
-                    showHistory = false
+                    scope.launch {
+                        historySheetState.hide()
+                    }
                 },
                 onDelete = chat::delete
             )
-        }
+
     }
 }
 

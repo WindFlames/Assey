@@ -15,6 +15,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hrm.latex.renderer.model.LatexConfig
+import com.hrm.latex.renderer.model.LatexTheme
 import com.hrm.markdown.parser.MarkdownParserConfig
 import com.hrm.markdown.renderer.Markdown
 import com.hrm.markdown.renderer.MarkdownComponents
@@ -22,6 +24,9 @@ import com.hrm.markdown.renderer.MarkdownDefaults
 import com.hrm.markdown.renderer.MarkdownImageRenderer
 import com.hrm.markdown.renderer.MarkdownLayout
 import com.hrm.markdown.renderer.MarkdownTypography
+import com.hrm.markdown.runtime.MarkdownDirectivePlugin
+import com.hrm.markdown.runtime.MarkdownInputTransformer
+import com.hrm.markdown.runtime.MarkdownTransformResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -67,7 +72,37 @@ fun MarkdownBubble(
         modifier = modifier
     )
 }
-
+//object VideoDirectivePlugin : MarkdownDirectivePlugin {
+//    override val id: String = "video"
+//
+//    override val inputTransformers = listOf(VideoSyntaxTransformer())
+//
+//    override val blockDirectiveRenderers = mapOf(
+//        "video" to { scope ->
+//            VideoPlayer(
+//                url = scope.directive.args.getValue("url"),
+//                poster = scope.directive.args["poster"],
+//                title = scope.directive.args["title"],
+//            )
+//        }
+//    )
+//}
+//
+//class VideoSyntaxTransformer : MarkdownInputTransformer {
+//    override val id: String = "video-syntax"
+//
+//    override fun transform(input: String): MarkdownTransformResult {
+//        val normalized = input.replace(
+//            Regex("""!VIDEO\[(.*?)\]\((.*?)\)\{poster=(.*?)\}""")
+//        ) { match ->
+//            val title = match.groupValues[1]
+//            val url = match.groupValues[2]
+//            val poster = match.groupValues[3]
+//            """{% video title="$title" url="$url" poster="$poster" %}"""
+//        }
+//        return MarkdownTransformResult(markdown = normalized)
+//    }
+//}
 @Composable
 private fun MarkdownContent(
     markdown: String,
@@ -87,74 +122,16 @@ private fun MarkdownContent(
         enableSelection = true,
         isStreaming = streaming,
         parserConfig = if (streaming) MarkdownParserConfig.LlmStreaming else MarkdownParserConfig.Default,
-        components = MarkdownComponents(image = imageRenderer(assetsDir))
+        latexConfig = LatexConfig(
+            fontSize = 24.sp,
+            theme = LatexTheme.material3(),
+            accessibilityEnabled = true,
+            onHyperlinkClick = { url -> /* host navigation */ },
+        ),
+        //directivePlugins = listOf(VideoDirectivePlugin)
     )
 }
 
-/**
- * 图片只读已经落盘的那份：解析结果里的 `images/xxx.jpg` 相对路径落到任务目录，
- * 直接 BitmapFactory 解码（按 1600px 采样，避免大图占内存）。
- * 没有图片缓存层，也没有网络加载——外链图片直接不显示。
- */
-@Composable
-private fun imageRenderer(assetsDir: File?): MarkdownImageRenderer {
-    return remember(assetsDir) {
-        val renderer: MarkdownImageRenderer = { data, imageModifier ->
-            val file = remember(data.url) { localImageFile(assetsDir, data.url) }
-            if (file == null) {
-                Box(imageModifier)
-            } else {
-                val bitmap by produceState<ImageBitmap?>(null, file) {
-                    value = withContext(Dispatchers.IO) { decodeSampled(file) }
-                }
-                val decoded = bitmap
-                if (decoded == null) {
-                    Box(imageModifier)
-                } else {
-                    Image(
-                        bitmap = decoded,
-                        contentDescription = data.altText.takeIf { it.isNotBlank() },
-                        modifier = imageModifier,
-                        contentScale = ContentScale.Fit
-                    )
-                }
-            }
-        }
-        renderer
-    }
-}
-
-private fun localImageFile(assetsDir: File?, url: String): File? {
-    val raw = url.trim().substringBefore(' ').trim('<', '>')
-    if (raw.isEmpty()) return null
-    if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("data:")) return null
-
-    val decoded = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
-    val relative = decoded.removePrefix("file://").removePrefix("./")
-    // markdown 里写 images/a.jpg，assetsDir 本身也可能已经是 images/
-    val bases = listOfNotNull(assetsDir, assetsDir?.parentFile)
-    bases.map { File(it, relative) }.firstOrNull { it.isFile }?.let { return it }
-
-    val absolute = File(relative)
-    return absolute.takeIf { it.isAbsolute && it.isFile }
-}
-
-private fun decodeSampled(file: File, maxSize: Int = 1600): ImageBitmap? {
-    return try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-        var sample = 1
-        while (bounds.outWidth / sample > maxSize || bounds.outHeight / sample > maxSize) {
-            sample *= 2
-        }
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        BitmapFactory.decodeFile(file.absolutePath, options)?.asImageBitmap()
-    } catch (e: Throwable) {
-        null
-    }
-}
 
 @Composable
 private fun documentTypography(): MarkdownTypography {

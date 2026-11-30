@@ -45,16 +45,19 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +75,7 @@ import io.savant.assey.domain.Settings
 import io.savant.assey.domain.TaskRecord
 import io.savant.assey.domain.TaskStatus
 import io.savant.assey.ui.AppViewModel
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -85,15 +89,14 @@ fun HomeScreen(
     snackbarHost: SnackbarHostState
 ) {
     var url by rememberSaveable { mutableStateOf("") }
-    var showSheet by rememberSaveable { mutableStateOf(false) }
     var showOptions by rememberSaveable { mutableStateOf(false) }
     var model by rememberSaveable { mutableStateOf(settings.defaultModel) }
     var pageRanges by rememberSaveable { mutableStateOf("") }
     var ocr by rememberSaveable { mutableStateOf(settings.isOcr) }
     var formula by rememberSaveable { mutableStateOf(settings.enableFormula) }
     var table by rememberSaveable { mutableStateOf(settings.enableTable) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    val scope = rememberCoroutineScope()
     fun options() = ParseOptions(
         model = model,
         pageRanges = pageRanges,
@@ -140,7 +143,9 @@ fun HomeScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHost) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showSheet = true }) {
+            FloatingActionButton(onClick = {  scope.launch {
+                sheetState.expand()
+            }  }) {
                 Icon(Icons.Default.Add, contentDescription = "导入文档")
             }
         }
@@ -200,9 +205,10 @@ fun HomeScreen(
         }
     }
 
-    if (showSheet) {
         ModalBottomSheet(
-            onDismissRequest = { showSheet = false },
+            onDismissRequest = { scope.launch {
+                sheetState.hide()
+            } },
             sheetState = sheetState
         ) {
             ImportSheet(
@@ -210,17 +216,23 @@ fun HomeScreen(
                 onUrlChange = { url = it },
                 // 先收起 sheet 再拉起系统选择器，返回时不会看到半截面板
                 onPickPdf = {
-                    showSheet = false
+                    scope.launch {
+                        sheetState.hide()
+                    }
                     pdfPicker.launch(arrayOf("application/pdf"))
                 },
                 onPickImage = {
-                    showSheet = false
+                    scope.launch {
+                        sheetState.hide()
+                    }
                     imagePicker.launch(arrayOf("image/*"))
                 },
                 onSubmitUrl = {
                     controller.importUrl(url, options())
                     url = ""
-                    showSheet = false
+                    scope.launch {
+                        sheetState.hide()
+                    }
                 },
                 optionsExpanded = showOptions,
                 onToggleOptions = { showOptions = !showOptions },
@@ -236,7 +248,7 @@ fun HomeScreen(
                 onTableChange = { table = it }
             )
         }
-    }
+
 }
 
 @Composable

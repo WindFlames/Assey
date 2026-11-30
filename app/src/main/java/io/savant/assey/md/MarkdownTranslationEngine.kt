@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 与 HTTP 解耦的翻译引擎：只依赖一个 [ChatClient]。
@@ -56,8 +57,7 @@ class MarkdownTranslationEngine(
                 if (cleaned.isBlank()) {
                     lastProblem = "模型返回空内容"
                 } else {
-                    val problem = validate(text, cleaned, placeholders)
-                    if (problem == null) return cleaned
+                    val problem = validate(text, cleaned, placeholders) ?: return cleaned
                     lastProblem = problem
                 }
             } catch (e: CancellationException) {
@@ -72,7 +72,7 @@ class MarkdownTranslationEngine(
                 lastProblem = e.message ?: e.javaClass.simpleName
             }
             if (attempt < maxAttempts - 1) {
-                delay(500L * (attempt + 1))
+                delay((500L * (attempt + 1)).milliseconds)
             }
         }
 

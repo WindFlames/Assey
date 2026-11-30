@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -48,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.savant.assey.data.store.SettingsStore
@@ -66,7 +70,6 @@ fun SettingsScreen(
     controller: AppViewModel,
     snackbarHost: SnackbarHostState
 ) {
-    var token by rememberSaveable { mutableStateOf(settings.mineruToken) }
     var parserKind by rememberSaveable { mutableStateOf(settings.parserKind) }
     var downloadMode by rememberSaveable { mutableStateOf(settings.downloadMode) }
     var defaultModel by rememberSaveable { mutableStateOf(settings.defaultModel) }
@@ -77,23 +80,25 @@ fun SettingsScreen(
     var autoTranslate by rememberSaveable { mutableStateOf(settings.autoTranslate) }
     var baseUrl by rememberSaveable { mutableStateOf(settings.translatorBaseUrl) }
     var translatorModel by rememberSaveable { mutableStateOf(settings.translatorModel) }
-    var apiKey by rememberSaveable { mutableStateOf(settings.translatorApiKey) }
     var chatBaseUrl by rememberSaveable { mutableStateOf(settings.chatBaseUrl) }
     var chatModel by rememberSaveable { mutableStateOf(settings.chatModel) }
     var chatProtocol by rememberSaveable { mutableStateOf(settings.chatProtocol) }
-    var chatApiKey by rememberSaveable { mutableStateOf(settings.chatApiKey) }
     var chatPrompt by rememberSaveable { mutableStateOf(settings.chatSystemPrompt) }
     var tokenVisible by rememberSaveable { mutableStateOf(false) }
     var keyVisible by rememberSaveable { mutableStateOf(false) }
     var chatKeyVisible by rememberSaveable { mutableStateOf(false) }
-
+    val chatKeyState = rememberTextFieldState(initialText = settings.chatApiKey)
+    val apiKeyState = rememberTextFieldState(initialText = settings.translatorApiKey)
+    val tokenState = rememberTextFieldState(initialText = settings.mineruToken)
     val busy by controller.busy.collectAsState()
     val testResult by controller.testResult.collectAsState()
     val scope = rememberCoroutineScope()
 
     fun save() {
-        val cleanToken = SettingsStore.sanitizeToken(token)
-        token = cleanToken
+        val cleanToken = SettingsStore.sanitizeToken(tokenState.text.toString())
+        tokenState.edit {
+            replace(0, length,cleanToken)
+        }
         controller.updateSettings {
             it.copy(
                 mineruToken = cleanToken,
@@ -107,11 +112,11 @@ fun SettingsScreen(
                 autoTranslate = autoTranslate,
                 translatorBaseUrl = baseUrl.trim(),
                 translatorModel = translatorModel.trim(),
-                translatorApiKey = apiKey.trim(),
+                translatorApiKey = apiKeyState.text.toString().trim(),
                 chatBaseUrl = chatBaseUrl.trim(),
                 chatModel = chatModel.trim(),
                 chatProtocol = chatProtocol,
-                chatApiKey = chatApiKey.trim(),
+                chatApiKey = chatKeyState.text.toString().trim(),
                 chatSystemPrompt = chatPrompt
             )
         }
@@ -141,13 +146,11 @@ fun SettingsScreen(
         ) {
             // MinerU Token
             SettingsCard("MinerU Token", "精准解析需要 Token；轻量解析可免 Token") {
-                OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    label = { Text("Token") },
-                    singleLine = true,
-                    visualTransformation = if (tokenVisible) VisualTransformation.None
-                    else PasswordVisualTransformation(),
+                OutlinedSecureTextField(
+                    state = tokenState,
+                    label = { Text("Token") }, enabled = !busy,
+                    textObfuscationMode = if (tokenVisible) TextObfuscationMode.Visible
+                    else TextObfuscationMode.Hidden,
                     trailingIcon = {
                         IconButton(onClick = { tokenVisible = !tokenVisible }) {
                             Icon(
@@ -166,7 +169,7 @@ fun SettingsScreen(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
-                        onClick = { controller.testToken(token) },
+                        onClick = { controller.testToken(tokenState.text.toString()) },
                         enabled = !busy
                     ) {
                         if (busy) {
@@ -176,6 +179,7 @@ fun SettingsScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                         }
+
                         Text("测试 Token 是否有效")
                     }
                 }
@@ -295,13 +299,12 @@ fun SettingsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
+                OutlinedSecureTextField(
+                   state = apiKeyState,
                     label = { Text("API Key（可留空）") },
-                    singleLine = true,
-                    visualTransformation = if (keyVisible) VisualTransformation.None
-                    else PasswordVisualTransformation(),
+                    textObfuscationMode =    if (keyVisible)   TextObfuscationMode.Visible
+                    else
+                TextObfuscationMode.System,
                     trailingIcon = {
                         IconButton(onClick = { keyVisible = !keyVisible }) {
                             Icon(
@@ -314,7 +317,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedButton(
-                    onClick = { controller.testTranslator(baseUrl, translatorModel, apiKey) },
+                    onClick = { controller.testTranslator(baseUrl, translatorModel, apiKeyState.text.toString()) },
                     enabled = !busy && baseUrl.isNotBlank() && translatorModel.isNotBlank()
                 ) {
                     if (busy) {
@@ -364,13 +367,13 @@ fun SettingsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = chatApiKey,
-                    onValueChange = { chatApiKey = it },
+                OutlinedSecureTextField( state = chatKeyState,
+                    textObfuscationMode = if (chatKeyVisible)
+                        TextObfuscationMode.Visible
+                    else
+                        TextObfuscationMode.System,
                     label = { Text("API Key（可留空）") },
-                    singleLine = true,
-                    visualTransformation = if (chatKeyVisible) VisualTransformation.None
-                    else PasswordVisualTransformation(),
+
                     trailingIcon = {
                         IconButton(onClick = { chatKeyVisible = !chatKeyVisible }) {
                             Icon(
@@ -448,7 +451,12 @@ private fun SettingsCard(
         }
     }
 }
+@Preview
+@Composable
+fun SettingsCardPrewview(){
+    SettingsCard("1", "2", {})
 
+}
 @Composable
 private fun SwitchLine(
     title: String,
