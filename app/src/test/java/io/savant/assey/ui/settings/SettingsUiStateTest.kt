@@ -156,4 +156,60 @@ class SettingsUiStateTest {
         assertEquals(FieldTone.NEUTRAL, hint.tone)
         assertTrue(hint.text.contains("轻量"))
     }
+
+    @Test
+    fun `默认停在根列表，进入子页后才知道不在根`() {
+        val root = SettingsUiState()
+        assertTrue(root.atRoot)
+        assertEquals("设置", root.section.title)
+
+        val chat = root.copy(section = SettingsSection.CHAT)
+        assertFalse(chat.atRoot)
+        assertEquals("对话服务", chat.section.title)
+    }
+
+    @Test
+    fun `根列表摘要能看出哪一块还没配好`() {
+        val empty = SettingsUiState()
+        assertTrue(empty.tokenSummary.contains("未配置"))
+        assertTrue(empty.translatorSummary.contains("未配置"))
+        assertTrue(empty.readiness.contains("轻量"))
+
+        val filledSettings = Settings(
+            mineruToken = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln",
+            translatorBaseUrl = "https://api.deepseek.com/v1",
+            translatorModel = "deepseek-chat",
+            chatModel = "deepseek-chat"
+        )
+        val filled = SettingsUiState(
+            form = SettingsForm.from(filledSettings),
+            saved = filledSettings
+        )
+        assertTrue(filled.tokenSummary.startsWith("已保存"))
+        assertEquals("DeepSeek · deepseek-chat", filled.translatorSummary)
+        assertTrue(filled.readiness.contains("精准解析"))
+    }
+
+    @Test
+    fun `改过的 Token 在摘要里会标出尚未保存`() {
+        val saved = Settings(mineruToken = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln")
+        val state = SettingsUiState(
+            form = SettingsForm.from(saved).copy(mineruToken = "eyJhbGciOiJIUzI1NiJ9.bmV3"),
+            saved = saved
+        )
+
+        assertTrue(state.tokenSummary.contains("尚未保存"))
+    }
+
+    @Test
+    fun `对话端点留空时摘要说明跟随翻译服务`() {
+        val settings = Settings(
+            translatorBaseUrl = "https://api.deepseek.com/v1",
+            translatorModel = "deepseek-chat",
+            chatModel = ""
+        )
+        val state = SettingsUiState(form = SettingsForm.from(settings), saved = settings)
+
+        assertEquals("跟随翻译服务", state.chatSummary)
+    }
 }

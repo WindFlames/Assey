@@ -3,9 +3,10 @@ package io.savant.assey.ui.home
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,19 +28,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -47,14 +54,20 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -64,12 +77,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.savant.assey.data.files.FileIntake
 import io.savant.assey.domain.MineruModel
 import io.savant.assey.domain.ParserKind
 import io.savant.assey.domain.Settings
 import io.savant.assey.domain.TaskRecord
 import io.savant.assey.domain.TaskStatus
 import io.savant.assey.ui.AppViewModel
+import io.savant.assey.ui.components.OptionMenuField
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -178,7 +194,12 @@ fun HomeScreen(
                 item { EmptyTasksCard() }
             } else {
                 items(tasks, key = { it.id }) { task ->
-                    TaskCard(task) { onIntent(HomeIntent.OpenTask(task.id)) }
+                    TaskRow(
+                        task = task,
+                        onClick = { onIntent(HomeIntent.OpenTask(task.id)) },
+                        onLongClick = { onIntent(HomeIntent.ShowActions(task.id)) },
+                        onSwipeDelete = { onIntent(HomeIntent.RequestDelete(task.id)) }
+                    )
                 }
             }
         }
@@ -188,6 +209,7 @@ fun HomeScreen(
         ModalBottomSheet(onDismissRequest = { onIntent(HomeIntent.CloseSheet) }) {
             ImportSheet(
                 state = state,
+                settings = settings,
                 onIntent = onIntent,
                 // 先收起面板再拉起系统选择器，返回时不会看到半截面板
                 onPickPdf = {
@@ -200,6 +222,113 @@ fun HomeScreen(
                 }
             )
         }
+    }
+
+    // 长按卡片：重命名 / 删除
+    state.actionTaskId?.let { actionId ->
+        val target = tasks.firstOrNull { it.id == actionId }
+        if (target == null) {
+            // 任务可能在操作表打开期间被删掉了（比如另一处删完返回）
+            LaunchedEffect(actionId) { onIntent(HomeIntent.DismissActions) }
+        } else {
+            ModalBottomSheet(onDismissRequest = { onIntent(HomeIntent.DismissActions) }) {
+                TaskActionSheet(target, onIntent)
+            }
+        }
+    }
+
+    if (state.renaming) {
+        AlertDialog(
+            onDismissRequest = { onIntent(HomeIntent.CancelRename) },
+            title = { Text("重命名") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = state.renameDraft,
+                        onValueChange = { onIntent(HomeIntent.RenameDraftChanged(it)) },
+                        singleLine = true,
+                        label = { Text("名称") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "只改名字，不影响解析结果；已保存到「下载/Assey」的文件夹会一起改名。",
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { onIntent(HomeIntent.ConfirmRename) },
+                    enabled = state.canConfirmRename
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { onIntent(HomeIntent.CancelRename) }) { Text("取消") }
+            }
+        )
+    }
+
+    state.deleteTaskId?.let { deleteId ->
+        val target = tasks.firstOrNull { it.id == deleteId }
+        AlertDialog(
+            onDismissRequest = { onIntent(HomeIntent.DismissDelete) },
+            title = { Text("删除这个任务？") },
+            text = {
+                Text(
+                    "「${target?.title ?: "该任务"}」的 Markdown、图片，以及「下载/Assey」里的那一份都会删掉，无法恢复。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onIntent(HomeIntent.ConfirmDelete) }) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { onIntent(HomeIntent.DismissDelete) }) { Text("取消") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun TaskActionSheet(task: TaskRecord, onIntent: (HomeIntent) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                task.title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "${task.status.label} · ${formatTime(task.createdAt)}",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        ListItem(
+            onClick = { onIntent(HomeIntent.StartRename) },
+            leadingContent = { Icon(Icons.Default.Edit, contentDescription = null) },
+            supportingContent = { Text("已保存到下载目录的文件夹会一起改名") },
+            content = { Text("重命名") }
+        )
+        ListItem(
+            onClick = { onIntent(HomeIntent.RequestDelete(task.id)) },
+            leadingContent = { Icon(Icons.Default.DeleteOutline, contentDescription = null) },
+            supportingContent = { Text("Markdown、图片与下载目录里的副本一并删除") },
+            colors = ListItemDefaults.colors(
+                headlineColor = MaterialTheme.colorScheme.error,
+                leadingIconColor = MaterialTheme.colorScheme.error
+            ),
+            content = { Text("删除任务与文件") }
+        )
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -274,6 +403,7 @@ private fun IntroCard(settings: Settings) {
 @Composable
 private fun ImportSheet(
     state: HomeUiState,
+    settings: Settings,
     onIntent: (HomeIntent) -> Unit,
     onPickPdf: () -> Unit,
     onPickImage: () -> Unit
@@ -283,118 +413,180 @@ private fun ImportSheet(
             .fillMaxWidth()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            "导入文档",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            "PDF、图片都可以多选；已在列表里的同名文件会自动跳过，不重复消耗解析额度。",
-            fontSize = 12.sp,
-            lineHeight = 18.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "导入文档",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "PDF 与图片都可以多选；已在列表里的同名文件会自动跳过，不重复消耗解析额度。",
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
+        // 两个来源并排：PDF 是主用法，用实心按钮；图片入口弱一级
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
+            ImportSourceButton(
+                icon = Icons.Default.PictureAsPdf,
+                title = "选择 PDF",
+                subtitle = "论文 / 报告",
+                filled = true,
                 onClick = onPickPdf,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-            ) {
-                Icon(
-                    Icons.Default.PictureAsPdf,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("选择 PDF")
-            }
-            OutlinedButton(
+                modifier = Modifier.weight(1f)
+            )
+            ImportSourceButton(
+                icon = Icons.Default.Image,
+                title = "选择图片",
+                subtitle = "扫描页 / 截图",
+                filled = false,
                 onClick = onPickImage,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-            ) {
-                Icon(
-                    Icons.Default.Image,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("选择图片")
-            }
+                modifier = Modifier.weight(1f)
+            )
         }
 
-        HorizontalDivider(Modifier.padding(vertical = 2.dp))
+        HorizontalDivider()
 
-        OutlinedTextField(
-            value = state.url,
-            onValueChange = { onIntent(HomeIntent.UrlChanged(it)) },
-            label = { Text("或粘贴远程 PDF 链接") },
-            placeholder = { Text("https://example.com/paper.pdf") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedTextField(
+                value = state.url,
+                onValueChange = { onIntent(HomeIntent.UrlChanged(it)) },
+                label = { Text("远程 PDF 链接") },
+                placeholder = { Text("https://arxiv.org/pdf/2401.00001") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.weight(1f)
+            )
+            Button(
                 onClick = { onIntent(HomeIntent.SubmitUrl) },
-                enabled = state.canSubmitUrl
-            ) { Text("解析链接") }
+                enabled = state.canSubmitUrl,
+                modifier = Modifier.height(56.dp)
+            ) { Text("解析") }
         }
-
-        HorizontalDivider(Modifier.padding(vertical = 2.dp))
 
         OptionsSection(state, onIntent)
+
+        Text(
+            buildString {
+                append(
+                    when {
+                        settings.parserKind == ParserKind.LITE ->
+                            "当前后端：轻量解析，免 Token，单文件 ≤10MB，不返回图片"
+
+                        settings.mineruToken.isNotBlank() ->
+                            "当前后端：MinerU 精准解析，单文件 ≤20MB，带图片"
+
+                        else -> "未配置 Token，将自动使用轻量解析（≤10MB，无图片）"
+                    }
+                )
+                append("。可在设置页调整。")
+            },
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ImportSourceButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    filled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val content: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(title, fontSize = 13.sp, maxLines = 1)
+                Text(subtitle, fontSize = 10.sp)
+            }
+        }
+    }
+    val buttonModifier = modifier.height(64.dp)
+    if (filled) {
+        Button(
+            onClick = onClick,
+            modifier = buttonModifier,
+            contentPadding = PaddingValues(horizontal = 12.dp)
+        ) { content() }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = buttonModifier,
+            contentPadding = PaddingValues(horizontal = 12.dp)
+        ) { content() }
     }
 }
 
 @Composable
 private fun OptionsSection(state: HomeUiState, onIntent: (HomeIntent) -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 整行都能点开，不用去瞄右边那个小按钮
+        Surface(
+            onClick = { onIntent(HomeIntent.ToggleAdvanced) },
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("解析选项", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    state.options.summary,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("解析选项", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        state.options.summary,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    if (state.advancedOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (state.advancedOpen) "收起" else "展开"
                 )
-            }
-            TextButton(onClick = { onIntent(HomeIntent.ToggleAdvanced) }) {
-                Text(if (state.advancedOpen) "收起" else "展开")
             }
         }
 
         AnimatedVisibility(visible = state.advancedOpen) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Spacer(Modifier.height(4.dp))
-                Text("模型", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MineruModel.entries.forEach { item ->
-                        FilterChip(
-                            selected = state.options.model == item,
-                            onClick = { onIntent(HomeIntent.ModelChanged(item)) },
-                            label = { Text(item.label, fontSize = 12.sp) }
-                        )
-                    }
-                }
+                OptionMenuField(
+                    label = "解析模型",
+                    selected = state.options.model,
+                    options = MineruModel.entries,
+                    optionLabel = { it.label },
+                    optionDescription = { model ->
+                        when (model) {
+                            MineruModel.VLM -> "多模态大模型，公式与版式还原更好（官方默认）"
+                            MineruModel.PIPELINE -> "传统管线，兼容性最好，输出结构最稳定"
+                            MineruModel.HTML -> "面向网页 / HTML 类文档"
+                        }
+                    },
+                    onSelect = { onIntent(HomeIntent.ModelChanged(it)) }
+                )
                 OutlinedTextField(
                     value = state.options.pageRanges,
                     onValueChange = { onIntent(HomeIntent.PageRangesChanged(it)) },
                     label = { Text("页码范围（可选）") },
                     placeholder = { Text("1-10 或 2,4-6") },
                     singleLine = true,
+                    supportingText = { Text("留空解析全文") },
                     modifier = Modifier.fillMaxWidth()
                 )
                 SwitchRow(
@@ -443,12 +635,64 @@ private fun SwitchRow(
     }
 }
 
+/**
+ * 一条任务记录：左滑删除、长按弹操作表、点击进详情。
+ *
+ * 滑动本身不直接把卡片划走——删除要先进确认框，确认后数据没了，列表项自然消失；
+ * 所以 onDismiss 里只发意图，随即把卡片弹回原位。
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TaskCard(task: TaskRecord, onClick: () -> Unit) {
+private fun TaskRow(
+    task: TaskRecord,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onSwipeDelete: () -> Unit
+) {
+    val dismissState = rememberSwipeToDismissBoxState()
+    val scope = rememberCoroutineScope()
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        // 滑到底只发意图，不把卡片留在划走状态：删除要先确认，确认后数据没了列表项自然消失
+        onDismiss = {
+            onSwipeDelete()
+            scope.launch { dismissState.snapTo(SwipeToDismissBoxValue.Settled) }
+        },
+        backgroundContent = {
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.errorContainer, MaterialTheme.shapes.medium)
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.DeleteOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "删除",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
+    ) {
+        TaskCard(task, onClick, onLongClick)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TaskCard(task: TaskRecord, onClick: () -> Unit, onLongClick: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -462,14 +706,18 @@ private fun TaskCard(task: TaskRecord, onClick: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 StatusBadge(task)
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                task.displayStatus,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            // 以前这里无条件印 displayStatus，完成态下和右边的「已完成」徽标一字不差，
+            // 同一行信息写了两遍。现在只在有额外内容时出现：失败原因、当前阶段、页数与译文。
+            taskSubtitle(task)?.let { subtitle ->
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    subtitle,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             val fraction = task.progressFraction
             if (task.isRunning) {
                 Spacer(Modifier.height(8.dp))
@@ -484,12 +732,37 @@ private fun TaskCard(task: TaskRecord, onClick: () -> Unit) {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "${formatTime(task.createdAt)} · ${task.backendName ?: "等待选择后端"}",
+                buildString {
+                    append(formatTime(task.createdAt))
+                    append(" · ")
+                    append(task.backendName ?: "等待选择后端")
+                    if (task.status == TaskStatus.DONE && task.sizeBytes > 0) {
+                        append(" · ")
+                        append(FileIntake.formatSize(task.sizeBytes))
+                    }
+                },
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
+}
+
+/** 卡片第二行：与状态徽标不重复、且确实有信息量时才有内容。 */
+private fun taskSubtitle(task: TaskRecord): String? = when {
+    task.status == TaskStatus.FAILED -> task.errorMessage?.takeIf { it.isNotBlank() }
+
+    task.isRunning -> task.stageLabel.takeIf { it.isNotBlank() }
+
+    task.status == TaskStatus.DONE -> buildString {
+        if (task.pagesTotal > 0) append("${task.pagesTotal} 页")
+        if (task.translatedPath != null) {
+            if (isNotEmpty()) append(" · ")
+            append("含中文译文")
+        }
+    }.takeIf { it.isNotBlank() }
+
+    else -> null
 }
 
 @Composable

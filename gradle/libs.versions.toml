@@ -18,6 +18,8 @@ navigationCompose = "2.10.2"
 hiltNavigationCompose = "1.4.0"
 # Markdown 渲染：Kotlin 2.4.21 + Compose Multiplatform 1.12.2 编译，需 compileSdk 37
 markdown = "1.7.3"
+# 图片加载：Markdown 的图片插槽用 Coil 自己实现（版本与 markdown-renderer 的传递依赖对齐）
+coil = "3.6.3"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -46,6 +48,8 @@ tink-android = { group = "com.google.crypto.tink", name = "tink-android", versio
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 hilt-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }
 markdown-renderer = { group = "io.github.huarangmeng", name = "markdown-renderer", version.ref = "markdown" }
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
+coil-network-ktor3 = { group = "io.coil-kt.coil3", name = "coil-network-ktor3", version.ref = "coil" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

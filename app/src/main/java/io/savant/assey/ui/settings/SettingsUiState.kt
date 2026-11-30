@@ -143,6 +143,23 @@ sealed interface SettingsProbe {
 }
 
 /**
+ * 设置页的层级。
+ *
+ * 传统「列表 → 子页」结构：[ROOT] 只放分组条目与当前值摘要，复杂配置各自占一页。
+ * 一页塞四张卡片时，改个模型名要滚很久，也很难看出「哪一块配漏了」；
+ * 拆开之后根列表本身就是一份配置体检表。
+ */
+enum class SettingsSection(val title: String) {
+    ROOT("设置"),
+    PARSER("解析"),
+    TOKEN("MinerU Token"),
+    TRANSLATOR("翻译服务"),
+    CHAT("对话服务");
+
+    val isRoot: Boolean get() = this == ROOT
+}
+
+/**
  * 输入框下方那行提示的语气，界面据此上色：
  * 中性（灰）、可以用（主题色）、明显有问题（错误色）。
  */
@@ -199,9 +216,13 @@ data class SettingsUiState(
     val probe: SettingsProbe = SettingsProbe.Idle,
     val saving: Boolean = false,
     /** 有未保存修改时点返回：先问一句，别让改动静默消失。 */
-    val discardPrompt: Boolean = false
+    val discardPrompt: Boolean = false,
+    /** 当前停在哪一层；根列表负责概览，子页负责编辑。 */
+    val section: SettingsSection = SettingsSection.ROOT
 ) {
     val isDirty: Boolean get() = form != SettingsForm.from(saved)
+
+    val atRoot: Boolean get() = section.isRoot
 
     /**
      * 当前端点对应的服务商，由 Base URL 反推而来。
@@ -237,6 +258,44 @@ data class SettingsUiState(
             "未保存 Token"
         } else {
             "已保存：${maskSecret(saved.mineruToken)}"
+        }
+
+    // ---- 根列表上的四行摘要：让「哪一块还没配好」一眼可见，不用逐页点进去 ----
+
+    val parserSummary: String
+        get() = "${form.parserKind.label} · ${form.defaultModel.label} · ${form.downloadMode.label}"
+
+    val tokenSummary: String
+        get() = when {
+            form.mineruToken.isBlank() -> "未配置，只能走轻量解析"
+            form.mineruToken != saved.mineruToken -> "已修改，尚未保存"
+            else -> "已保存 ${maskSecret(saved.mineruToken)}"
+        }
+
+    val translatorSummary: String
+        get() = if (form.translatorReady) {
+            "${translatorProvider.label} · ${form.translatorModel}"
+        } else {
+            "未配置完成，翻译与对话都不可用"
+        }
+
+    val chatSummary: String
+        get() = when {
+            form.chatModel.isBlank() && chatFollowsTranslator -> "跟随翻译服务"
+            form.chatModel.isBlank() -> "未填模型名"
+            chatFollowsTranslator -> "${chatProvider.label} · ${form.chatModel}"
+            else -> "${chatProvider.label} · ${form.chatModel}"
+        }
+
+    /** 根列表底部的一句话结论：现在能不能用精准解析。 */
+    val readiness: String
+        get() = when {
+            form.mineruToken.isNotBlank() || saved.mineruToken.isNotBlank() ->
+                "精准解析已配置；Token 无效时会自动回落到轻量解析"
+
+            form.parserKind == ParserKind.LITE -> "当前固定使用轻量解析（免 Token、无图片）"
+
+            else -> "未配置 Token：导入时会自动使用轻量解析（≤10MB，无图片）"
         }
 
     /**
@@ -306,7 +365,10 @@ sealed interface SettingsIntent {
     /** 放弃草稿，回到已保存的那一份。 */
     data object Revert : SettingsIntent
 
-    /** 返回（含系统返回键）：有未保存修改时先弹确认。 */
+    /** 根列表点条目：进入对应子页。 */
+    data class OpenSection(val section: SettingsSection) : SettingsIntent
+
+    /** 返回（含系统返回键）：子页先回列表，列表上有未保存修改时先弹确认。 */
     data object Back : SettingsIntent
     data object DismissDiscard : SettingsIntent
     data object DiscardAndBack : SettingsIntent

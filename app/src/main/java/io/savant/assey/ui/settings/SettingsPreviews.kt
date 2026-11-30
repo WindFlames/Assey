@@ -28,7 +28,7 @@ import io.savant.assey.ui.theme.AsseyTheme
  *
  * 约定：
  *  - 每个预览只表达一种状态，名字写清楚它证明什么；
- *  - 高度给足，避免下半页的卡片被裁掉后以为「没渲染」；
+ *  - 根列表与四个子页各有一份，子页高度给足，避免下半截被裁掉后以为「没渲染」；
  *  - 深色单独一份，颜色在这里最容易出问题（错误色、禁用态在深色下对比度不同）。
  */
 
@@ -51,12 +51,14 @@ private val FilledSettings = Settings(
 
 private fun filledState(
     probe: SettingsProbe = SettingsProbe.Idle,
-    discardPrompt: Boolean = false
+    discardPrompt: Boolean = false,
+    section: SettingsSection = SettingsSection.ROOT
 ) = SettingsUiState(
     form = SettingsForm.from(FilledSettings),
     saved = FilledSettings,
     probe = probe,
-    discardPrompt = discardPrompt
+    discardPrompt = discardPrompt,
+    section = section
 )
 
 /**
@@ -87,22 +89,29 @@ private fun PreviewScreen(state: SettingsUiState) {
     }
 }
 
-/** 首次进入：Token 为空、其余为默认值，提示应当说明「只能走轻量解析」。 */
-@Preview(name = "设置 · 空配置", showBackground = true, widthDp = 400, heightDp = 900)
+/** 根列表（空配置）：四行摘要都写着「还没配」，一眼看出缺什么。 */
+@Preview(name = "设置 · 列表（空配置）", showBackground = true, widthDp = 400, heightDp = 900)
 @Composable
 private fun SettingsEmptyPreview() {
     PreviewScreen(SettingsUiState())
 }
 
-/** 全部填好且已保存：保存按钮显示「已保存」并禁用，Token 提示只露出首尾。 */
-@Preview(name = "设置 · 已保存", showBackground = true, widthDp = 400, heightDp = 2200)
+/** 根列表（配置齐全）：四行摘要都带当前值，保存按钮显示「已保存」并禁用。 */
+@Preview(name = "设置 · 列表（已保存）", showBackground = true, widthDp = 400, heightDp = 900)
 @Composable
 private fun SettingsSavedPreview() {
     PreviewScreen(filledState())
 }
 
+/** 解析子页：后端、下载方式、默认模型、语言与三个开关都在一页里。 */
+@Preview(name = "设置 · 解析子页", showBackground = true, widthDp = 400, heightDp = 1400)
+@Composable
+private fun SettingsParserSectionPreview() {
+    PreviewScreen(filledState(section = SettingsSection.PARSER))
+}
+
 /** 对话走 Anthropic：协议被预设切成 Messages，翻译仍是 OpenAI 兼容（两条链路各配各的）。 */
-@Preview(name = "设置 · Anthropic 对话", showBackground = true, widthDp = 400, heightDp = 2300)
+@Preview(name = "设置 · 对话子页（Anthropic）", showBackground = true, widthDp = 400, heightDp = 1600)
 @Composable
 private fun SettingsAnthropicChatPreview() {
     val settings = FilledSettings.copy(
@@ -110,7 +119,13 @@ private fun SettingsAnthropicChatPreview() {
         chatModel = "claude-sonnet-4-5",
         chatProtocol = ChatProtocol.ANTHROPIC
     )
-    PreviewScreen(SettingsUiState(form = SettingsForm.from(settings), saved = settings))
+    PreviewScreen(
+        SettingsUiState(
+            form = SettingsForm.from(settings),
+            saved = settings,
+            section = SettingsSection.CHAT
+        )
+    )
 }
 
 /** 检测通过：Token 提示转成主题色，图标同色。 */
@@ -119,7 +134,8 @@ private fun SettingsAnthropicChatPreview() {
 private fun SettingsTokenPassedPreview() {
     PreviewScreen(
         filledState(
-            probe = SettingsProbe.Success(ProbeTarget.TOKEN, "Token 有效，可以使用精准解析")
+            probe = SettingsProbe.Success(ProbeTarget.TOKEN, "Token 有效，可以使用精准解析"),
+            section = SettingsSection.TOKEN
         )
     )
 }
@@ -132,7 +148,8 @@ private fun SettingsTokenObviousIssuePreview() {
         SettingsUiState(
             form = SettingsForm.from(FilledSettings)
                 .copy(mineruToken = "Bearer eyJhbGciOiJIUzI1NiJ9"),
-            saved = FilledSettings
+            saved = FilledSettings,
+            section = SettingsSection.TOKEN
         )
     )
 }
@@ -141,11 +158,16 @@ private fun SettingsTokenObviousIssuePreview() {
 @Preview(name = "设置 · Token 检测中", showBackground = true, widthDp = 400, heightDp = 900)
 @Composable
 private fun SettingsTokenRunningPreview() {
-    PreviewScreen(filledState(probe = SettingsProbe.Running(ProbeTarget.TOKEN)))
+    PreviewScreen(
+        filledState(
+            probe = SettingsProbe.Running(ProbeTarget.TOKEN),
+            section = SettingsSection.TOKEN
+        )
+    )
 }
 
-/** 翻译服务失败：结果卡片在页面底部，所以高度给足，避免误以为没渲染。 */
-@Preview(name = "设置 · 翻译服务失败", showBackground = true, widthDp = 400, heightDp = 2300)
+/** 翻译服务失败：结果卡片在页尾，高度给足，避免误以为没渲染。 */
+@Preview(name = "设置 · 翻译子页（失败）", showBackground = true, widthDp = 400, heightDp = 1300)
 @Composable
 private fun SettingsTranslatorFailedPreview() {
     PreviewScreen(
@@ -153,12 +175,13 @@ private fun SettingsTranslatorFailedPreview() {
             probe = SettingsProbe.Failure(
                 ProbeTarget.TRANSLATOR,
                 "翻译服务不可用：HTTP 401，Key 无效或已过期"
-            )
+            ),
+            section = SettingsSection.TRANSLATOR
         )
     )
 }
 
-/** 有未保存修改时按返回：确认框盖在页面上，底下的顶栏同时显示「有未保存的修改」。 */
+/** 有未保存修改时按返回：确认框盖在列表上，顶栏同时显示「有未保存的修改」。 */
 @Preview(name = "设置 · 放弃修改确认", showBackground = true, widthDp = 400, heightDp = 900)
 @Composable
 private fun SettingsDiscardPromptPreview() {
@@ -171,7 +194,7 @@ private fun SettingsDiscardPromptPreview() {
     )
 }
 
-/** 深色下的同一页：检查描红与禁用态的对比度。 */
+/** 深色下的根列表：检查摘要文字、箭头与禁用按钮的对比度。 */
 @Preview(
     name = "设置 · 深色",
     showBackground = true,
@@ -182,6 +205,8 @@ private fun SettingsDiscardPromptPreview() {
 @Composable
 private fun SettingsDarkPreview() {
     PreviewScreen(
-        filledState(probe = SettingsProbe.Failure(ProbeTarget.TOKEN, "Token 无效或已过期（HTTP 401）"))
+        filledState(
+            probe = SettingsProbe.Failure(ProbeTarget.TOKEN, "Token 无效或已过期（HTTP 401）")
+        )
     )
 }

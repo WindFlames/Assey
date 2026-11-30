@@ -130,6 +130,9 @@ dependencies {
     implementation(libs.tink.android)
     // Markdown 渲染交给 huarangmeng：CommonMark 全量 + GFM + 代码高亮 + LaTeX + 流式
     implementation(libs.markdown.renderer)
+    // Markdown 的图片插槽自己实现：相对路径要先按 md 所在目录解析，再交给 Coil
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.ktor3)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

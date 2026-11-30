@@ -83,6 +83,31 @@ class TaskActions @Inject constructor(
         tasks.remove(taskId)
     }
 
+    /**
+     * 重命名任务：改显示名，并把「下载/Assey」里已发布的那份目录一起改名，
+     * 否则 App 里叫「A」、文件管理器里叫「B」，用户找不到对应关系。
+     *
+     * 目录改名是尽力而为：MediaStore 拒绝（个别 ROM 不允许改 RELATIVE_PATH）时
+     * 只改显示名，返回值里说清楚，界面据此提示。
+     */
+    fun rename(taskId: String, newTitle: String): RenameResult? {
+        val task = tasks.get(taskId) ?: return null
+        val title = newTitle.trim()
+        if (title.isEmpty()) return null
+        if (title == task.title) return RenameResult(title, folderMoved = false, unchanged = true)
+
+        val oldRoot = task.publishedPath
+        val newRoot = oldRoot?.let { runCatching { publisher.renameRoot(it, publisher.folderFor(title)) }.getOrNull() }
+        tasks.update(taskId, forcePersist = true) {
+            it.copy(title = title, publishedPath = newRoot ?: it.publishedPath)
+        }
+        return RenameResult(
+            title = title,
+            folderMoved = oldRoot != null && newRoot != null,
+            unchanged = false
+        )
+    }
+
     fun retry(taskId: String) {
         val task = tasks.get(taskId) ?: return
         runCatching { dirs.of(taskId).deleteRecursively() }
@@ -122,3 +147,11 @@ class TaskActions @Inject constructor(
         }
     }
 }
+
+/** 一次重命名的结果，界面靠它区分「改好了」「只改了显示名」「压根没改」。 */
+data class RenameResult(
+    val title: String,
+    /** 下载目录里的目录是否跟着改了名。 */
+    val folderMoved: Boolean,
+    val unchanged: Boolean
+)

@@ -1,34 +1,33 @@
 package io.savant.assey.ui.components
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.SubcomposeAsyncImage
 import com.hrm.latex.renderer.model.LatexConfig
 import com.hrm.latex.renderer.model.LatexTheme
 import com.hrm.markdown.parser.MarkdownParserConfig
 import com.hrm.markdown.renderer.Markdown
 import com.hrm.markdown.renderer.MarkdownComponents
 import com.hrm.markdown.renderer.MarkdownDefaults
-import com.hrm.markdown.renderer.MarkdownImageRenderer
+import com.hrm.markdown.renderer.MarkdownImageData
 import com.hrm.markdown.renderer.MarkdownLayout
 import com.hrm.markdown.renderer.MarkdownTypography
-import com.hrm.markdown.runtime.MarkdownDirectivePlugin
-import com.hrm.markdown.runtime.MarkdownInputTransformer
-import com.hrm.markdown.runtime.MarkdownTransformResult
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URLDecoder
 
@@ -40,6 +39,11 @@ import java.net.URLDecoder
  *  - [MarkdownDocument]：整页阅读解析结果，字号大，自己管滚动。
  *  - [MarkdownBubble]：聊天气泡里的一段，字号收紧、不自己滚动，
  *    由外层 LazyColumn 负责滚动，并打开流式增量解析。
+ *
+ * 图片交给 Coil（引擎自带的默认实现也是 Coil，但它把 Markdown 里的原始路径
+ * 直接丢给 AsyncImage）。MinerU 产出的是 `images/0.jpg` 这种**相对路径**，
+ * 相对的是 full.md 所在目录，Coil 拿到相对路径只会去找进程工作目录，于是
+ * 一律加载失败。这里在交给 Coil 之前先按 [assetsDir] 解析成绝对文件。
  *
  * 配色直接映射 Material3 色板，深浅色跟随 App 主题，不再单独维护一套颜色。
  */
@@ -72,37 +76,7 @@ fun MarkdownBubble(
         modifier = modifier
     )
 }
-//object VideoDirectivePlugin : MarkdownDirectivePlugin {
-//    override val id: String = "video"
-//
-//    override val inputTransformers = listOf(VideoSyntaxTransformer())
-//
-//    override val blockDirectiveRenderers = mapOf(
-//        "video" to { scope ->
-//            VideoPlayer(
-//                url = scope.directive.args.getValue("url"),
-//                poster = scope.directive.args["poster"],
-//                title = scope.directive.args["title"],
-//            )
-//        }
-//    )
-//}
-//
-//class VideoSyntaxTransformer : MarkdownInputTransformer {
-//    override val id: String = "video-syntax"
-//
-//    override fun transform(input: String): MarkdownTransformResult {
-//        val normalized = input.replace(
-//            Regex("""!VIDEO\[(.*?)\]\((.*?)\)\{poster=(.*?)\}""")
-//        ) { match ->
-//            val title = match.groupValues[1]
-//            val url = match.groupValues[2]
-//            val poster = match.groupValues[3]
-//            """{% video title="$title" url="$url" poster="$poster" %}"""
-//        }
-//        return MarkdownTransformResult(markdown = normalized)
-//    }
-//}
+
 @Composable
 private fun MarkdownContent(
     markdown: String,
@@ -128,10 +102,98 @@ private fun MarkdownContent(
             accessibilityEnabled = true,
             onHyperlinkClick = { url -> /* host navigation */ },
         ),
-        //directivePlugins = listOf(VideoDirectivePlugin)
+        components = MarkdownComponents(
+            image = { data, imageModifier -> MarkdownImage(data, imageModifier, assetsDir) }
+        )
     )
 }
 
+/**
+ * 图片占位与解码都交给 Coil；这里只负责把 Markdown 里的引用翻译成 Coil 认识的模型。
+ *
+ * 加载中显示一个小转圈，失败显示替代文本 —— 图片挂掉时至少能看出「这里本该有张图」，
+ * 而不是版面莫名少一块。
+ */
+@Composable
+private fun MarkdownImage(data: MarkdownImageData, modifier: Modifier, assetsDir: File?) {
+    val model = remember(data.url, assetsDir) { imageModel(data.url, assetsDir) }
+    if (model == null) {
+        ImagePlaceholder(data.altText.ifBlank { data.title.orEmpty() }, "图片路径无效")
+        return
+    }
+    SubcomposeAsyncImage(
+        model = model,
+        contentDescription = data.altText.ifBlank { data.title.orEmpty() },
+        modifier = modifier.fillMaxWidth(),
+        contentScale = ContentScale.FillWidth,
+        loading = {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            }
+        },
+        error = {
+            ImagePlaceholder(data.altText.ifBlank { data.title.orEmpty() }, "图片加载失败")
+        }
+    )
+}
+
+@Composable
+private fun ImagePlaceholder(caption: String, reason: String) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            caption.ifBlank { "图片" },
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            reason,
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.outline
+        )
+    }
+}
+
+/**
+ * Markdown 里的图片引用 → Coil 能直接吃的模型。
+ *
+ * 优先级：`data:` / `http(s):` 原样给字符串；`content:` / `file:` 归一化成 Uri；
+ * 其余按相对路径处理，基准是 Markdown 文件所在目录（即 [assetsDir]），并做一次
+ * URL 解码（MinerU 会把中文文件名编码成 `%E8%AE%BA...`）。
+ */
+private fun imageModel(raw: String, assetsDir: File?): Any? {
+    val cleaned = raw.trim().substringBefore(' ').trim('<', '>')
+    if (cleaned.isEmpty()) return null
+    return when {
+        cleaned.startsWith("data:", ignoreCase = true) -> cleaned
+        cleaned.startsWith("http://", ignoreCase = true) ||
+            cleaned.startsWith("https://", ignoreCase = true) -> cleaned
+
+        cleaned.startsWith("file://", ignoreCase = true) ||
+            cleaned.startsWith("content://", ignoreCase = true) -> Uri.parse(cleaned)
+
+        // 绝对路径（少数工具会写死 /data/...）
+        cleaned.startsWith("/") -> File(cleaned).takeIf { it.isFile }
+
+        else -> {
+            val decoded = runCatching { URLDecoder.decode(cleaned, "UTF-8") }
+                .getOrDefault(cleaned)
+                .removePrefix("./")
+            val base = assetsDir ?: return null
+            File(base, decoded).takeIf { it.isFile }
+        }
+    }
+}
 
 @Composable
 private fun documentTypography(): MarkdownTypography {

@@ -43,17 +43,33 @@ data class ImportOptionsDraft(
 }
 
 /**
- * 首页状态：底部导入面板的所有输入 + 面板本身的展开状态。
+ * 首页状态：底部导入面板的所有输入、面板展开状态，以及任务卡片的操作弹层。
  *
  * 任务列表与设置不在这里——它们属于 AppViewModel 里的跨页数据，首页只读。
+ *
+ * 「哪张卡片正在被操作」放在这里而不是组合函数的 remember 里：旋转屏幕或从任务页
+ * 返回时，重命名对话框和删除确认不会莫名消失。
  */
 data class HomeUiState(
     val url: String = "",
     val sheetOpen: Boolean = false,
     val advancedOpen: Boolean = false,
-    val options: ImportOptionsDraft = ImportOptionsDraft()
+    val options: ImportOptionsDraft = ImportOptionsDraft(),
+    /** 长按卡片后弹出的操作表所指向的任务。 */
+    val actionTaskId: String? = null,
+    /** 正在重命名的任务与草稿；[renameTaskId] 为 null 表示没在改名。 */
+    val renameTaskId: String? = null,
+    val renameDraft: String = "",
+    /** 待确认删除的任务。 */
+    val deleteTaskId: String? = null
 ) {
     val canSubmitUrl: Boolean get() = url.isNotBlank()
+
+    val renaming: Boolean get() = renameTaskId != null
+
+    /** 空名字不让确认，避免标题被改成一片空白。 */
+    val canConfirmRename: Boolean
+        get() = renameTaskId != null && renameDraft.isNotBlank()
 }
 
 /** 首页动作；导航也在里面，界面因此只需要一个 `onIntent`。 */
@@ -76,4 +92,17 @@ sealed interface HomeIntent {
     data class OpenTask(val id: String) : HomeIntent
     data object OpenChat : HomeIntent
     data object OpenSettings : HomeIntent
+
+    // 任务卡片：长按操作表 / 滑动删除 / 重命名
+    data class ShowActions(val taskId: String) : HomeIntent
+    data object DismissActions : HomeIntent
+    data object StartRename : HomeIntent
+    data class RenameDraftChanged(val value: String) : HomeIntent
+    data object ConfirmRename : HomeIntent
+    data object CancelRename : HomeIntent
+
+    /** 请求删除（弹确认框）；[taskId] 为空时用操作表里选中的那一条。 */
+    data class RequestDelete(val taskId: String? = null) : HomeIntent
+    data object ConfirmDelete : HomeIntent
+    data object DismissDelete : HomeIntent
 }

@@ -144,10 +144,19 @@ class SettingsViewModel @Inject constructor(
                 it.copy(form = SettingsForm.from(it.saved), probe = SettingsProbe.Idle)
             }
 
-            SettingsIntent.Back -> if (_state.value.isDirty) {
-                _state.update { it.copy(discardPrompt = true) }
-            } else {
-                emit(SettingsEffect.NavigateBack)
+            is SettingsIntent.OpenSection -> _state.update { it.copy(section = intent.section) }
+
+            // 返回分层：子页先回列表（草稿不丢），列表上才有「要不要放弃修改」的问题
+            SettingsIntent.Back -> {
+                val current = _state.value
+                when {
+                    current.discardPrompt -> _state.update { it.copy(discardPrompt = false) }
+                    !current.section.isRoot ->
+                        _state.update { it.copy(section = SettingsSection.ROOT) }
+
+                    current.isDirty -> _state.update { it.copy(discardPrompt = true) }
+                    else -> emit(SettingsEffect.NavigateBack)
+                }
             }
 
             SettingsIntent.DismissDiscard -> _state.update { it.copy(discardPrompt = false) }

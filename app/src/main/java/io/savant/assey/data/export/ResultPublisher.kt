@@ -1,6 +1,7 @@
 package io.savant.assey.data.export
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -82,6 +83,60 @@ class ResultPublisher(private val context: Context) {
                 arrayOf(pattern)
             )
         }
+    }
+
+    /**
+     * 把已发布的目录改名（任务重命名时同步），返回新的相对路径。
+     *
+     * 目录不是实体，MediaStore 里每条文件各带一段 `RELATIVE_PATH`，所以只能逐条改；
+     * 全部改成功才算成功，中途失败会把已改的改回去——半套目录名比不改更糟。
+     * 目录不存在（旧任务、或用户自己挪走了）返回 null，调用方保留原路径即可。
+     */
+    fun renameRoot(oldRoot: String?, folder: String): String? {
+        val old = oldRoot?.takeIf { it.isNotBlank() } ?: return null
+        val newRoot = rootOf(folder)
+        if (newRoot.equals(old, ignoreCase = true)) return old
+
+        val resolver = context.contentResolver
+        val rows = mutableListOf<Pair<Uri, String>>()
+        runCatching {
+            resolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.RELATIVE_PATH),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'",
+                arrayOf(old.escapeLike() + "%"),
+                null
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    val relative = cursor.getString(1) ?: continue
+                    rows.add(ContentUris.withAppendedId(collection, id) to relative)
+                }
+            }
+        }
+        if (rows.isEmpty()) return null
+
+        val moved = mutableListOf<Pair<Uri, String>>()
+        rows.forEach { (uri, relative) ->
+            // RELATIVE_PATH 是目录（以 / 结尾），直接换掉前缀就能保留 images/ 之类的子目录
+            val target = newRoot + relative.removePrefix(old)
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, target)
+            }
+            val ok = runCatching { resolver.update(uri, values, null, null) > 0 }
+                .getOrDefault(false)
+            if (!ok) {
+                moved.forEach { (doneUri, doneRelative) ->
+                    val revert = ContentValues().apply {
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, doneRelative)
+                    }
+                    runCatching { resolver.update(doneUri, revert, null, null) }
+                }
+                return null
+            }
+            moved.add(uri to relative)
+        }
+        return newRoot
     }
 
     private fun String.escapeLike(): String =
