@@ -117,14 +117,5 @@ class SettingsStore(
         private const val AAD_API_KEY = "translator_key"
         private const val AAD_CHAT_KEY = "chat_key"
 
-        /** 用户可能粘贴 "Bearer xxx"、带引号或首尾空白，统一清理。 */
-        fun sanitizeToken(raw: String): String = raw
-            .trim()
-            .trim('"', '\'', '“', '”')
-            .removePrefix("Bearer ")
-            .removePrefix("bearer ")
-            .trim()
-            .trim('"', '\'', '“', '”')
-            .trim()
     }
 }

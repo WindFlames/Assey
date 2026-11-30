@@ -1,8 +1,12 @@
 package io.savant.assey.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.savant.assey.core.userMessage
 import io.savant.assey.data.chat.ChatApi
 import io.savant.assey.data.chat.ChatStore
@@ -12,11 +16,19 @@ import io.savant.assey.domain.ChatRequest
 import io.savant.assey.domain.ChatRole
 import io.savant.assey.domain.ChatSession
 import io.savant.assey.domain.Settings
+import io.savant.assey.ui.chat.ChatEffect
+import io.savant.assey.ui.chat.ChatIntent
+import io.savant.assey.ui.chat.ChatUiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
 import javax.inject.Inject
@@ -27,34 +39,67 @@ import javax.inject.Inject
  * 和任务链路不同，这里所有事都在主进程内存里完成：消息先写进 [ChatStore] 的 StateFlow
  * （UI 立刻能看到），流式增量不断覆盖最后一条 assistant 消息，落盘交给 store 去抖。
  *
+ * 对外只有一份 [ChatUiState]：会话、流式标志、输入框、历史面板合成一个对象；
+ * 界面发 [ChatIntent]，提示条走 [ChatEffect]。
+ *
  * ViewModel 销毁时把还没落盘的增量刷一次，避免刚生成的内容随 Activity 一起消失。
  */
 @HiltViewModel
 class ChatViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val store: ChatStore,
     private val api: ChatApi,
     private val settingsStore: SettingsStore
 ) : ViewModel() {
 
-    val sessions: StateFlow<List<ChatSession>> = store.sessions
-
     private val _activeId = MutableStateFlow<String?>(null)
-    val activeId: StateFlow<String?> = _activeId.asStateFlow()
-
     private val _streaming = MutableStateFlow(false)
-    val streaming: StateFlow<Boolean> = _streaming.asStateFlow()
+    private val _input = MutableStateFlow("")
+    private val _historyOpen = MutableStateFlow(false)
 
-    private val _toast = MutableStateFlow<String?>(null)
-    val toast: StateFlow<String?> = _toast.asStateFlow()
+    val state: StateFlow<ChatUiState> = combine(
+        store.sessions,
+        _activeId,
+        _streaming,
+        _input,
+        _historyOpen
+    ) { sessions, activeId, streaming, input, historyOpen ->
+        ChatUiState(
+            sessions = sessions,
+            activeId = activeId,
+            streaming = streaming,
+            input = input,
+            historyOpen = historyOpen
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatUiState())
+
+    private val _effects = Channel<ChatEffect>(Channel.BUFFERED)
+    val effects: Flow<ChatEffect> = _effects.receiveAsFlow()
 
     private var job: Job? = null
 
     private val active: ChatSession? get() = _activeId.value?.let { store.get(it) }
 
-    fun open(id: String) {
-        if (id == _activeId.value) return
-        stop()
-        _activeId.value = id
+    fun onIntent(intent: ChatIntent) {
+        when (intent) {
+            is ChatIntent.InputChanged -> _input.value = intent.value
+            ChatIntent.Send -> send(_input.value)
+            ChatIntent.Stop -> stop()
+            ChatIntent.Regenerate -> regenerate()
+
+            ChatIntent.NewSession -> newSession()
+            is ChatIntent.OpenSession -> {
+                open(intent.id)
+                _historyOpen.value = false
+            }
+
+            is ChatIntent.DeleteSession -> delete(intent.id)
+
+            ChatIntent.OpenHistory -> _historyOpen.value = true
+            ChatIntent.CloseHistory -> _historyOpen.value = false
+
+            is ChatIntent.Copy -> copy(intent.text)
+        }
     }
 
     /**
@@ -65,10 +110,24 @@ class ChatViewModel @Inject constructor(
     fun ensureVisible() {
         val current = _activeId.value
         if (current != null && store.get(current) != null) return
-        _activeId.value = sessions.value.firstOrNull()?.id
+        _activeId.value = store.sessions.value.firstOrNull()?.id
     }
 
-    fun newSession() {
+    /** 页面销毁时把未落盘的增量写下去。 */
+    fun flush() = store.flush()
+
+    override fun onCleared() {
+        stop()
+        store.flush()
+    }
+
+    private fun open(id: String) {
+        if (id == _activeId.value) return
+        stop()
+        _activeId.value = id
+    }
+
+    private fun newSession() {
         stop()
         val now = System.currentTimeMillis()
         val session = ChatSession(
@@ -81,18 +140,14 @@ class ChatViewModel @Inject constructor(
         _activeId.value = session.id
     }
 
-    fun delete(id: String) {
+    private fun delete(id: String) {
         if (id == _activeId.value) stop()
         store.delete(id)
-        if (id == _activeId.value) _activeId.value = sessions.value.firstOrNull()?.id
+        if (id == _activeId.value) _activeId.value = store.sessions.value.firstOrNull()?.id
     }
 
-    fun consumeToast() {
-        _toast.value = null
-    }
-
-    fun send(text: String) {
-        val content = text.trim()
+    private fun send(raw: String) {
+        val content = raw.trim()
         if (content.isEmpty() || _streaming.value) return
         val session = ensureSession()
         val now = System.currentTimeMillis()
@@ -109,11 +164,12 @@ class ChatViewModel @Inject constructor(
                 messages = current.messages + user
             )
         }
+        _input.value = ""
         runStream(session.id, store.get(session.id)?.messages.orEmpty())
     }
 
     /** 重新生成：丢掉末尾的 assistant 消息，用已有上下文再请求一次。 */
-    fun regenerate() {
+    private fun regenerate() {
         val session = active ?: return
         if (_streaming.value) return
         val kept = session.messages.dropLastWhile { !it.isUser }
@@ -122,18 +178,16 @@ class ChatViewModel @Inject constructor(
         runStream(session.id, kept)
     }
 
-    fun stop() {
+    private fun stop() {
         job?.cancel()
         job = null
         _streaming.value = false
     }
 
-    /** 页面销毁时把未落盘的增量写下去。 */
-    fun flush() = store.flush()
-
-    override fun onCleared() {
-        stop()
-        store.flush()
+    private fun copy(text: String) {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newPlainText("chat", text))
+        _effects.trySend(ChatEffect.Message("已复制"))
     }
 
     private fun runStream(sessionId: String, history: List<ChatMessage>) {
@@ -156,7 +210,7 @@ class ChatViewModel @Inject constructor(
                     }
                 )
             }
-            _toast.value = message
+            _effects.trySend(ChatEffect.Message(message))
             store.flush()
             return
         }
@@ -190,7 +244,7 @@ class ChatViewModel @Inject constructor(
                         }
                     )
                 }
-                _toast.value = message
+                _effects.trySend(ChatEffect.Message(message))
             } finally {
                 _streaming.value = false
                 job = null

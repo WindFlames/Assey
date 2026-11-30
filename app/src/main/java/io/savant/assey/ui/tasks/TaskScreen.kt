@@ -1,4 +1,4 @@
-package io.savant.assey.ui.screens
+package io.savant.assey.ui.tasks
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,7 +38,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -47,12 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -70,16 +63,32 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/**
+ * 任务页入口：绑定任务（[TaskIntent.Enter]）后把状态交给纯界面渲染。
+ *
+ * 「进入即校验结果是否还在下载目录」原本是界面里的 LaunchedEffect，现在跟着
+ * [TaskIntent.Enter] 一起进 ViewModel，界面不再自己发查询。
+ */
+@Composable
+fun TaskRoute(taskId: String, app: AppViewModel, snackbarHost: SnackbarHostState) {
+    LaunchedEffect(taskId) { app.onTaskIntent(TaskIntent.Enter(taskId)) }
+    val state by app.task.collectAsState()
+
+    TaskScreen(
+        state = state,
+        onIntent = app::onTaskIntent,
+        snackbarHost = snackbarHost
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskScreen(
-    task: TaskRecord?,
-    controller: AppViewModel,
+    state: TaskUiState,
+    onIntent: (TaskIntent) -> Unit,
     snackbarHost: SnackbarHostState
 ) {
-    var tab by rememberSaveable(task?.id) { mutableIntStateOf(0) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    val publication by controller.publication.collectAsState()
+    val task = state.task
 
     Scaffold(
         topBar = {
@@ -93,13 +102,13 @@ fun TaskScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = controller::back) {
+                    IconButton(onClick = { onIntent(TaskIntent.Back) }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
                     if (task != null) {
-                        IconButton(onClick = { confirmDelete = true }) {
+                        IconButton(onClick = { onIntent(TaskIntent.RequestDelete) }) {
                             Icon(Icons.Default.DeleteOutline, contentDescription = "删除任务")
                         }
                     }
@@ -126,36 +135,33 @@ fun TaskScreen(
                 .fillMaxSize()
         ) {
             when (task.status) {
-                TaskStatus.DONE -> DoneContent(task, controller, tab, publication) { tab = it }
-                TaskStatus.FAILED -> FailedContent(task, controller)
-                TaskStatus.CANCELED -> CanceledContent(task, controller)
-                else -> RunningContent(task, controller)
+                TaskStatus.DONE -> DoneContent(state, task, onIntent)
+                TaskStatus.FAILED -> FailedContent(task, onIntent)
+                TaskStatus.CANCELED -> CanceledContent(task, onIntent)
+                else -> RunningContent(task, onIntent)
             }
         }
     }
 
-    if (confirmDelete && task != null) {
+    if (state.confirmDelete && task != null) {
         AlertDialog(
-            onDismissRequest = { confirmDelete = false },
+            onDismissRequest = { onIntent(TaskIntent.DismissDelete) },
             title = { Text("删除任务？") },
             text = { Text("将同时删除已解析的 Markdown、图片，以及「下载/Assey」里的那一份，无法恢复。") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDelete = false
-                        controller.delete(task.id)
-                    }
-                ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { onIntent(TaskIntent.Delete) }) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("取消") }
+                TextButton(onClick = { onIntent(TaskIntent.DismissDelete) }) { Text("取消") }
             }
         )
     }
 }
 
 @Composable
-private fun RunningContent(task: TaskRecord, controller: AppViewModel) {
+private fun RunningContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
     val fraction = task.progressFraction
     Column(
         Modifier
@@ -229,7 +235,7 @@ private fun RunningContent(task: TaskRecord, controller: AppViewModel) {
                     )
                 }
                 Button(
-                    onClick = { controller.cancel(task.id) },
+                    onClick = { onIntent(TaskIntent.CancelTask) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -249,7 +255,7 @@ private fun RunningContent(task: TaskRecord, controller: AppViewModel) {
 }
 
 @Composable
-private fun FailedContent(task: TaskRecord, controller: AppViewModel) {
+private fun FailedContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
@@ -281,21 +287,21 @@ private fun FailedContent(task: TaskRecord, controller: AppViewModel) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = { controller.retry(task.id) }) {
+            Button(onClick = { onIntent(TaskIntent.Retry) }) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("重新解析")
             }
-            TextButton(onClick = { controller.delete(task.id) }) { Text("删除任务") }
+            TextButton(onClick = { onIntent(TaskIntent.Delete) }) { Text("删除任务") }
         }
         if (task.errorKind == "AUTH") {
-            TextButton(onClick = controller::openSettings) { Text("去设置页检查 Token") }
+            TextButton(onClick = { onIntent(TaskIntent.OpenSettings) }) { Text("去设置页检查 Token") }
         }
     }
 }
 
 @Composable
-private fun CanceledContent(task: TaskRecord, controller: AppViewModel) {
+private fun CanceledContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
@@ -304,26 +310,18 @@ private fun CanceledContent(task: TaskRecord, controller: AppViewModel) {
     ) {
         Text("任务已取消，临时文件已清理。", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = { controller.retry(task.id) }) { Text("重新解析") }
-            TextButton(onClick = { controller.delete(task.id) }) { Text("删除任务") }
+            Button(onClick = { onIntent(TaskIntent.Retry) }) { Text("重新解析") }
+            TextButton(onClick = { onIntent(TaskIntent.Delete) }) { Text("删除任务") }
         }
     }
 }
 
 @Composable
 private fun ColumnScope.DoneContent(
+    state: TaskUiState,
     task: TaskRecord,
-    controller: AppViewModel,
-    tab: Int,
-    publication: PublicationState,
-    onTabChange: (Int) -> Unit
+    onIntent: (TaskIntent) -> Unit
 ) {
-    val hasTranslation = task.translatedPath != null
-
-    LaunchedEffect(hasTranslation) {
-        if (!hasTranslation && tab != 0) onTabChange(0)
-    }
-
     if (task.translateStatus == TranslateStatus.FAILED) {
         Card(
             colors = CardDefaults.cardColors(
@@ -345,33 +343,33 @@ private fun ColumnScope.DoneContent(
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
-                TextButton(onClick = { controller.retranslate(task.id) }) {
+                TextButton(onClick = { onIntent(TaskIntent.Retranslate) }) {
                     Text("重试翻译")
                 }
             }
         }
     }
 
-    if (hasTranslation) {
-        PrimaryTabRow(selectedTabIndex = tab) {
+    if (state.hasTranslation) {
+        PrimaryTabRow(selectedTabIndex = state.tab) {
             Tab(
-                selected = tab == 0,
-                onClick = { onTabChange(0) },
+                selected = state.tab == 0,
+                onClick = { onIntent(TaskIntent.SelectTab(0)) },
                 text = { Text("原文") }
             )
             Tab(
-                selected = tab == 1,
-                onClick = { onTabChange(1) },
+                selected = state.tab == 1,
+                onClick = { onIntent(TaskIntent.SelectTab(1)) },
                 text = { Text("中文译文") }
             )
         }
     }
 
-    if (publication == PublicationState.MISSING) {
-        MissingPublishedCard(task, controller)
+    if (state.publication == PublicationState.MISSING) {
+        MissingPublishedCard(task, onIntent)
     }
 
-    ActionRow(task, controller, translated = tab == 1 && hasTranslation)
+    ActionRow(translated = state.translated, onIntent = onIntent)
 
     val published = task.publishedPath
     if (published != null) {
@@ -392,13 +390,14 @@ private fun ColumnScope.DoneContent(
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            TextButton(onClick = { controller.republish(task.id) }) {
+            TextButton(onClick = { onIntent(TaskIntent.Republish) }) {
                 Text("保存一份", fontSize = 11.sp)
             }
         }
     }
 
-    val path = if (tab == 1 && hasTranslation) task.translatedPath else task.markdownPath
+    // Markdown 内容只是当前文件的本地缓存，跟着路径走：路径没变就不重读，切 tab 才重新读
+    val path = state.markdownPath
     val markdown by produceState<String?>(initialValue = null, path) {
         value = path?.let { p ->
             withContext(Dispatchers.IO) { runCatching { File(p).readText() }.getOrNull() }
@@ -429,7 +428,7 @@ private fun ColumnScope.DoneContent(
 }
 
 @Composable
-private fun MissingPublishedCard(task: TaskRecord, controller: AppViewModel) {
+private fun MissingPublishedCard(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer
@@ -451,7 +450,7 @@ private fun MissingPublishedCard(task: TaskRecord, controller: AppViewModel) {
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onErrorContainer
             )
-            TextButton(onClick = { controller.republish(task.id) }) {
+            TextButton(onClick = { onIntent(TaskIntent.Republish) }) {
                 Text("重新保存到下载目录")
             }
         }
@@ -463,7 +462,7 @@ private fun publishedLabel(path: String?): String =
     "下载/" + path.orEmpty().removePrefix("Download/").trimEnd('/')
 
 @Composable
-private fun ActionRow(task: TaskRecord, controller: AppViewModel, translated: Boolean) {
+private fun ActionRow(translated: Boolean, onIntent: (TaskIntent) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -471,22 +470,22 @@ private fun ActionRow(task: TaskRecord, controller: AppViewModel, translated: Bo
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        TextButton(onClick = { controller.exportMarkdown(task.id, translated) }) {
+        TextButton(onClick = { onIntent(TaskIntent.ExportMarkdown) }) {
             Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
-            Text("导出 MD", fontSize = 12.sp)
+            Text(if (translated) "导出译文 MD" else "导出 MD", fontSize = 12.sp)
         }
-        TextButton(onClick = { controller.exportZip(task.id) }) {
+        TextButton(onClick = { onIntent(TaskIntent.ExportZip) }) {
             Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text("导出 ZIP", fontSize = 12.sp)
         }
-        TextButton(onClick = { controller.shareMarkdown(task.id, translated) }) {
+        TextButton(onClick = { onIntent(TaskIntent.ShareMarkdown) }) {
             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text("分享", fontSize = 12.sp)
         }
-        TextButton(onClick = { controller.retranslate(task.id) }) {
+        TextButton(onClick = { onIntent(TaskIntent.Retranslate) }) {
             Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text("重新翻译", fontSize = 12.sp)

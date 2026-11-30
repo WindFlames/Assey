@@ -13,25 +13,31 @@ import io.savant.assey.data.export.ResultPublisher
 import io.savant.assey.data.export.Exporter
 import io.savant.assey.data.files.FileIntake
 import io.savant.assey.data.model.TaskModel
-import io.savant.assey.data.parser.MineruTokenChecker
 import io.savant.assey.data.store.SettingsStore
-import io.savant.assey.data.translate.TranslatorFactory
 import io.savant.assey.domain.ParseOptions
 import io.savant.assey.domain.Settings
 import io.savant.assey.domain.SourceKind
 import io.savant.assey.domain.TaskRecord
 import io.savant.assey.domain.TaskStatus
 import io.savant.assey.service.TaskService
+import io.savant.assey.ui.home.HomeIntent
+import io.savant.assey.ui.home.HomeUiState
+import io.savant.assey.ui.home.ImportOptionsDraft
+import io.savant.assey.ui.tasks.TaskIntent
+import io.savant.assey.ui.tasks.TaskUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
@@ -75,9 +81,7 @@ class AppViewModel @Inject constructor(
     private val intake: FileIntake,
     private val exporter: Exporter,
     private val publisher: ResultPublisher,
-    private val taskActions: TaskActions,
-    private val tokenChecker: MineruTokenChecker,
-    private val translatorFactory: TranslatorFactory
+    private val taskActions: TaskActions
 ) : ViewModel() {
 
     val settings: StateFlow<Settings> = settingsStore.state
@@ -89,14 +93,28 @@ class AppViewModel @Inject constructor(
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
 
-    private val _busy = MutableStateFlow(false)
-    val busy: StateFlow<Boolean> = _busy.asStateFlow()
-
-    private val _testResult = MutableStateFlow<String?>(null)
-    val testResult: StateFlow<String?> = _testResult.asStateFlow()
+    /** 首页导入面板的草稿；初始值取当前设置，保证「默认选项」与设置页一致。 */
+    private val _home = MutableStateFlow(
+        HomeUiState(options = ImportOptionsDraft.from(settingsStore.snapshot()))
+    )
+    val home: StateFlow<HomeUiState> = _home.asStateFlow()
 
     private val _publication = MutableStateFlow(PublicationState.NOT_PUBLISHED)
-    val publication: StateFlow<PublicationState> = _publication.asStateFlow()
+
+    /** 任务页的「当前任务 + 页内开关」；同时只有一个任务页在前台，一份状态就够。 */
+    private val _taskScreen = MutableStateFlow(TaskScreenLocal())
+
+    val task: StateFlow<TaskUiState> =
+        combine(taskModel.tasks, _taskScreen, _publication) { tasks, local, publication ->
+            val record = local.taskId?.let { id -> tasks.firstOrNull { it.id == id } }
+            TaskUiState(
+                task = record,
+                // 译文没了就退回原文，界面不用再拿 LaunchedEffect 纠正 tab
+                tab = if (record?.translatedPath != null) local.tab else 0,
+                confirmDelete = local.confirmDelete,
+                publication = publication
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskUiState())
 
     /** 冷启动只跑一次：清理孤儿目录 + 续上被系统打断的任务。 */
     init {
@@ -112,6 +130,8 @@ class AppViewModel @Inject constructor(
     }
 
     fun openTask(id: String) {
+        // 先把任务页绑到目标任务上：导航完成的第一帧就能渲染，不会闪一下「任务不存在」
+        _taskScreen.value = TaskScreenLocal(taskId = id)
         navigate(NavTarget.Task(id))
     }
 
@@ -131,8 +151,87 @@ class AppViewModel @Inject constructor(
         _toast.value = null
     }
 
-    fun clearTestResult() {
-        _testResult.value = null
+    /**
+     * 首页的全部动作：改草稿、拉起面板、导入、导航。
+     *
+     * 首页没有自己的 ViewModel——导入要建任务、要跳转，本来就是这个 ViewModel 的职责；
+     * 界面因此只认一份 [HomeUiState]。
+     */
+    fun onHomeIntent(intent: HomeIntent) {
+        val language = settingsStore.snapshot().defaultLanguage
+        when (intent) {
+            is HomeIntent.UrlChanged -> _home.update { it.copy(url = intent.value) }
+            HomeIntent.OpenSheet -> _home.update { it.copy(sheetOpen = true) }
+            HomeIntent.CloseSheet -> _home.update { it.copy(sheetOpen = false) }
+            HomeIntent.ToggleAdvanced -> _home.update { it.copy(advancedOpen = !it.advancedOpen) }
+
+            is HomeIntent.ModelChanged -> editOptions { it.copy(model = intent.value) }
+            is HomeIntent.PageRangesChanged -> editOptions { it.copy(pageRanges = intent.value) }
+            is HomeIntent.OcrChanged -> editOptions { it.copy(isOcr = intent.value) }
+            is HomeIntent.FormulaChanged -> editOptions { it.copy(enableFormula = intent.value) }
+            is HomeIntent.TableChanged -> editOptions { it.copy(enableTable = intent.value) }
+
+            is HomeIntent.Import -> {
+                _home.update { it.copy(sheetOpen = false) }
+                importUris(intent.uris, _home.value.options.toParseOptions(language))
+            }
+
+            HomeIntent.SubmitUrl -> {
+                val current = _home.value
+                _home.update { it.copy(url = "", sheetOpen = false) }
+                importUrl(current.url, current.options.toParseOptions(language))
+            }
+
+            is HomeIntent.OpenTask -> openTask(intent.id)
+            HomeIntent.OpenChat -> openChat()
+            HomeIntent.OpenSettings -> openSettings()
+        }
+    }
+
+    private inline fun editOptions(block: (ImportOptionsDraft) -> ImportOptionsDraft) {
+        _home.update { it.copy(options = block(it.options)) }
+    }
+
+    /**
+     * 任务页的全部动作。
+     *
+     * [TaskIntent.Enter] 进来时顺手做一次结果完整性校验——结果在公共下载区，
+     * 用户可能已经挪走，每次进入都要重新确认。
+     */
+    fun onTaskIntent(intent: TaskIntent) {
+        val taskId = _taskScreen.value.taskId
+        when (intent) {
+            is TaskIntent.Enter -> {
+                _taskScreen.value = TaskScreenLocal(taskId = intent.taskId)
+                verifyPublication(intent.taskId)
+            }
+
+            TaskIntent.Back -> back()
+            TaskIntent.OpenSettings -> openSettings()
+
+            is TaskIntent.SelectTab -> _taskScreen.update { it.copy(tab = intent.index) }
+            TaskIntent.RequestDelete -> _taskScreen.update { it.copy(confirmDelete = true) }
+            TaskIntent.DismissDelete -> _taskScreen.update { it.copy(confirmDelete = false) }
+            TaskIntent.Delete -> {
+                _taskScreen.update { it.copy(confirmDelete = false) }
+                taskId?.let(::delete)
+            }
+
+            TaskIntent.CancelTask -> taskId?.let(::cancel)
+            TaskIntent.Retry -> taskId?.let(::retry)
+            TaskIntent.Retranslate -> taskId?.let(::retranslate)
+            TaskIntent.Republish -> taskId?.let(::republish)
+
+            // tab 为 1 只可能发生在有译文的任务上（UiState 里已经归一化过）
+            TaskIntent.ExportMarkdown ->
+                taskId?.let { exportMarkdown(it, _taskScreen.value.tab == 1) }
+
+            TaskIntent.ExportZip -> taskId?.let(::exportZip)
+            TaskIntent.ShareMarkdown ->
+                taskId?.let { shareMarkdown(it, _taskScreen.value.tab == 1) }
+
+            TaskIntent.ShareZip -> taskId?.let(::shareZip)
+        }
     }
 
     fun defaultOptions(): ParseOptions = settings.value.toParseOptions()
@@ -406,46 +505,6 @@ class AppViewModel @Inject constructor(
             .onFailure { _toast.value = "分享失败：${it.userMessage()}" }
     }
 
-    fun updateSettings(block: (Settings) -> Settings) {
-        settingsStore.update(block)
-    }
-
-    fun testToken(rawToken: String) {
-        viewModelScope.launch {
-            _busy.value = true
-            _testResult.value = null
-            val token = SettingsStore.sanitizeToken(rawToken)
-            // 读取响应体是阻塞网络 IO，必须切到 IO 线程
-            val result = withContext(Dispatchers.IO) { tokenChecker.check(token) }
-            _testResult.value = result.fold(
-                onSuccess = { "Token 有效，可以使用精准解析 ✅" },
-                onFailure = { "Token 校验失败：${it.userMessage()}" }
-            )
-            _busy.value = false
-        }
-    }
-
-    fun testTranslator(baseUrl: String, model: String, apiKey: String) {
-        viewModelScope.launch {
-            _busy.value = true
-            _testResult.value = null
-            try {
-                val translator = translatorFactory.create(baseUrl, model, apiKey)
-                val sample = "The quick brown fox jumps over the lazy dog."
-                val output = withContext(Dispatchers.IO) {
-                    withTimeout(90_000) {
-                        translator.translate(sample, "中文") { _, _ -> }
-                    }
-                }
-                _testResult.value = "翻译服务可用 ✅ 示例：$output"
-            } catch (e: Throwable) {
-                _testResult.value = "翻译服务不可用：${e.userMessage()}"
-            } finally {
-                _busy.value = false
-            }
-        }
-    }
-
     private fun navigate(target: NavTarget) {
         _navigation.trySend(target)
     }
@@ -471,3 +530,10 @@ private sealed interface ImportResult {
     data class Duplicate(val message: String, val taskId: String) : ImportResult
     data class Failed(val message: String) : ImportResult
 }
+
+/** 任务页里与任务本身无关的页内状态：看的是哪条、停在哪个 tab、删除确认框开着没有。 */
+private data class TaskScreenLocal(
+    val taskId: String? = null,
+    val tab: Int = 0,
+    val confirmDelete: Boolean = false
+)

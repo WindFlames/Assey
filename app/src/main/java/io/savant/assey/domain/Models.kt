@@ -40,9 +40,9 @@ enum class MineruModel(val value: String, val label: String) {
  *  - BUILT_IN：App 内用 OkHttp 流式下载，进度在任务页与通知栏
  *  - EXTERNAL：交给系统 DownloadManager，通知栏可见，可切后台甚至退出 App
  */
-enum class DownloadMode(val label: String) {
-    BUILT_IN("内置下载"),
-    EXTERNAL("系统下载")
+enum class DownloadMode(val label: String, val description: String) {
+    BUILT_IN("内置下载", "App 内流式下载，进度在任务页与通知栏；退出 App 会中断"),
+    EXTERNAL("系统下载", "交给系统下载管理器，通知栏可见，可切后台甚至退出 App")
 }
 
 enum class TaskStatus(val label: String) {

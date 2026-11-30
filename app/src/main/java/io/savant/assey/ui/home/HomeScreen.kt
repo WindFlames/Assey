@@ -1,4 +1,4 @@
-package io.savant.assey.ui.screens
+package io.savant.assey.ui.home
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,77 +45,75 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.savant.assey.domain.MineruModel
-import io.savant.assey.domain.ParseOptions
 import io.savant.assey.domain.ParserKind
 import io.savant.assey.domain.Settings
 import io.savant.assey.domain.TaskRecord
 import io.savant.assey.domain.TaskStatus
 import io.savant.assey.ui.AppViewModel
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * 首页入口：把 AppViewModel 里的 UiState 与跨页数据接到纯界面上。
+ *
+ * 首页的动作（导入、导航）都在 AppViewModel，所以这里不额外建 ViewModel；
+ * 界面仍然只认一个 [HomeUiState] 和一个 `onIntent`。
+ */
+@Composable
+fun HomeRoute(app: AppViewModel, snackbarHost: SnackbarHostState) {
+    val state by app.home.collectAsState()
+    val tasks by app.tasks.collectAsState()
+    val settings by app.settings.collectAsState()
+
+    HomeScreen(
+        state = state,
+        tasks = tasks,
+        settings = settings,
+        onIntent = app::onHomeIntent,
+        snackbarHost = snackbarHost
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
+    state: HomeUiState,
     tasks: List<TaskRecord>,
     settings: Settings,
-    controller: AppViewModel,
+    onIntent: (HomeIntent) -> Unit,
     snackbarHost: SnackbarHostState
 ) {
-    var url by rememberSaveable { mutableStateOf("") }
-    var showOptions by rememberSaveable { mutableStateOf(false) }
-    var model by rememberSaveable { mutableStateOf(settings.defaultModel) }
-    var pageRanges by rememberSaveable { mutableStateOf("") }
-    var ocr by rememberSaveable { mutableStateOf(settings.isOcr) }
-    var formula by rememberSaveable { mutableStateOf(settings.enableFormula) }
-    var table by rememberSaveable { mutableStateOf(settings.enableTable) }
-    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
-    val scope = rememberCoroutineScope()
-    fun options() = ParseOptions(
-        model = model,
-        pageRanges = pageRanges,
-        isOcr = ocr,
-        enableFormula = formula,
-        enableTable = table,
-        language = settings.defaultLanguage
-    )
-
-    // 多选：一次挑好几份 PDF/图片，逐个入队；重复的会在 controller 里被跳过
+    // 多选：一次挑好几份 PDF/图片，逐个入队；重复的会在 ViewModel 里被跳过
     val pdfPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        if (uris.isNotEmpty()) controller.importUris(uris, options())
+        if (uris.isNotEmpty()) onIntent(HomeIntent.Import(uris))
     }
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        if (uris.isNotEmpty()) controller.importUris(uris, options())
+        if (uris.isNotEmpty()) onIntent(HomeIntent.Import(uris))
     }
 
     Scaffold(
@@ -132,10 +130,10 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = controller::openChat) {
+                    IconButton(onClick = { onIntent(HomeIntent.OpenChat) }) {
                         Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "对话")
                     }
-                    IconButton(onClick = controller::openSettings) {
+                    IconButton(onClick = { onIntent(HomeIntent.OpenSettings) }) {
                         Icon(Icons.Default.Settings, contentDescription = "设置")
                     }
                 }
@@ -143,9 +141,7 @@ fun HomeScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHost) },
         floatingActionButton = {
-            FloatingActionButton(onClick = {  scope.launch {
-                sheetState.expand()
-            }  }) {
+            FloatingActionButton(onClick = { onIntent(HomeIntent.OpenSheet) }) {
                 Icon(Icons.Default.Add, contentDescription = "导入文档")
             }
         }
@@ -179,76 +175,52 @@ fun HomeScreen(
             }
 
             if (tasks.isEmpty()) {
-                item {
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text("还没有任务", fontWeight = FontWeight.Medium)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "点右下角的 + 选择 PDF 或图片，也可以粘贴远程链接开始解析",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
+                item { EmptyTasksCard() }
             } else {
                 items(tasks, key = { it.id }) { task ->
-                    TaskCard(task) { controller.openTask(task.id) }
+                    TaskCard(task) { onIntent(HomeIntent.OpenTask(task.id)) }
                 }
             }
         }
     }
 
-        ModalBottomSheet(
-            onDismissRequest = { scope.launch {
-                sheetState.hide()
-            } },
-            sheetState = sheetState
-        ) {
+    if (state.sheetOpen) {
+        ModalBottomSheet(onDismissRequest = { onIntent(HomeIntent.CloseSheet) }) {
             ImportSheet(
-                url = url,
-                onUrlChange = { url = it },
-                // 先收起 sheet 再拉起系统选择器，返回时不会看到半截面板
+                state = state,
+                onIntent = onIntent,
+                // 先收起面板再拉起系统选择器，返回时不会看到半截面板
                 onPickPdf = {
-                    scope.launch {
-                        sheetState.hide()
-                    }
+                    onIntent(HomeIntent.CloseSheet)
                     pdfPicker.launch(arrayOf("application/pdf"))
                 },
                 onPickImage = {
-                    scope.launch {
-                        sheetState.hide()
-                    }
+                    onIntent(HomeIntent.CloseSheet)
                     imagePicker.launch(arrayOf("image/*"))
-                },
-                onSubmitUrl = {
-                    controller.importUrl(url, options())
-                    url = ""
-                    scope.launch {
-                        sheetState.hide()
-                    }
-                },
-                optionsExpanded = showOptions,
-                onToggleOptions = { showOptions = !showOptions },
-                model = model,
-                onModelChange = { model = it },
-                pageRanges = pageRanges,
-                onPageRangesChange = { pageRanges = it },
-                ocr = ocr,
-                onOcrChange = { ocr = it },
-                formula = formula,
-                onFormulaChange = { formula = it },
-                table = table,
-                onTableChange = { table = it }
+                }
             )
         }
+    }
+}
 
+@Composable
+private fun EmptyTasksCard() {
+    Card(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("还没有任务", fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "点右下角的 + 选择 PDF 或图片，也可以粘贴远程链接开始解析",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @Composable
@@ -301,23 +273,10 @@ private fun IntroCard(settings: Settings) {
 
 @Composable
 private fun ImportSheet(
-    url: String,
-    onUrlChange: (String) -> Unit,
+    state: HomeUiState,
+    onIntent: (HomeIntent) -> Unit,
     onPickPdf: () -> Unit,
-    onPickImage: () -> Unit,
-    onSubmitUrl: () -> Unit,
-    optionsExpanded: Boolean,
-    onToggleOptions: () -> Unit,
-    model: MineruModel,
-    onModelChange: (MineruModel) -> Unit,
-    pageRanges: String,
-    onPageRangesChange: (String) -> Unit,
-    ocr: Boolean,
-    onOcrChange: (Boolean) -> Unit,
-    formula: Boolean,
-    onFormulaChange: (Boolean) -> Unit,
-    table: Boolean,
-    onTableChange: (Boolean) -> Unit
+    onPickImage: () -> Unit
 ) {
     Column(
         Modifier
@@ -373,8 +332,8 @@ private fun ImportSheet(
         HorizontalDivider(Modifier.padding(vertical = 2.dp))
 
         OutlinedTextField(
-            value = url,
-            onValueChange = onUrlChange,
+            value = state.url,
+            onValueChange = { onIntent(HomeIntent.UrlChanged(it)) },
             label = { Text("或粘贴远程 PDF 链接") },
             placeholder = { Text("https://example.com/paper.pdf") },
             singleLine = true,
@@ -382,45 +341,20 @@ private fun ImportSheet(
             modifier = Modifier.fillMaxWidth()
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onSubmitUrl, enabled = url.isNotBlank()) {
-                Text("解析链接")
-            }
+            TextButton(
+                onClick = { onIntent(HomeIntent.SubmitUrl) },
+                enabled = state.canSubmitUrl
+            ) { Text("解析链接") }
         }
 
         HorizontalDivider(Modifier.padding(vertical = 2.dp))
 
-        OptionsSection(
-            expanded = optionsExpanded,
-            onToggle = onToggleOptions,
-            model = model,
-            onModelChange = onModelChange,
-            pageRanges = pageRanges,
-            onPageRangesChange = onPageRangesChange,
-            ocr = ocr,
-            onOcrChange = onOcrChange,
-            formula = formula,
-            onFormulaChange = onFormulaChange,
-            table = table,
-            onTableChange = onTableChange
-        )
+        OptionsSection(state, onIntent)
     }
 }
 
 @Composable
-private fun OptionsSection(
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    model: MineruModel,
-    onModelChange: (MineruModel) -> Unit,
-    pageRanges: String,
-    onPageRangesChange: (String) -> Unit,
-    ocr: Boolean,
-    onOcrChange: (Boolean) -> Unit,
-    formula: Boolean,
-    onFormulaChange: (Boolean) -> Unit,
-    table: Boolean,
-    onTableChange: (Boolean) -> Unit
-) {
+private fun OptionsSection(state: HomeUiState, onIntent: (HomeIntent) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth(),
@@ -429,17 +363,17 @@ private fun OptionsSection(
             Column(Modifier.weight(1f)) {
                 Text("解析选项", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "默认：${model.label} · 公式${if (formula) "开" else "关"} · 表格${if (table) "开" else "关"}",
+                    state.options.summary,
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(onClick = onToggle) {
-                Text(if (expanded) "收起" else "展开")
+            TextButton(onClick = { onIntent(HomeIntent.ToggleAdvanced) }) {
+                Text(if (state.advancedOpen) "收起" else "展开")
             }
         }
 
-        AnimatedVisibility(visible = expanded) {
+        AnimatedVisibility(visible = state.advancedOpen) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Spacer(Modifier.height(4.dp))
                 Text("模型", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -449,23 +383,38 @@ private fun OptionsSection(
                 ) {
                     MineruModel.entries.forEach { item ->
                         FilterChip(
-                            selected = model == item,
-                            onClick = { onModelChange(item) },
+                            selected = state.options.model == item,
+                            onClick = { onIntent(HomeIntent.ModelChanged(item)) },
                             label = { Text(item.label, fontSize = 12.sp) }
                         )
                     }
                 }
                 OutlinedTextField(
-                    value = pageRanges,
-                    onValueChange = onPageRangesChange,
+                    value = state.options.pageRanges,
+                    onValueChange = { onIntent(HomeIntent.PageRangesChanged(it)) },
                     label = { Text("页码范围（可选）") },
                     placeholder = { Text("1-10 或 2,4-6") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                SwitchRow("OCR 识别", "电子版论文通常不需要开启", ocr, onOcrChange)
-                SwitchRow("公式识别", "保留 LaTeX 公式", formula, onFormulaChange)
-                SwitchRow("表格识别", "保留 Markdown 表格", table, onTableChange)
+                SwitchRow(
+                    title = "OCR 识别",
+                    description = "电子版论文通常不需要开启",
+                    checked = state.options.isOcr,
+                    onCheckedChange = { onIntent(HomeIntent.OcrChanged(it)) }
+                )
+                SwitchRow(
+                    title = "公式识别",
+                    description = "保留 LaTeX 公式",
+                    checked = state.options.enableFormula,
+                    onCheckedChange = { onIntent(HomeIntent.FormulaChanged(it)) }
+                )
+                SwitchRow(
+                    title = "表格识别",
+                    description = "保留 Markdown 表格",
+                    checked = state.options.enableTable,
+                    onCheckedChange = { onIntent(HomeIntent.TableChanged(it)) }
+                )
             }
         }
     }
@@ -567,3 +516,15 @@ fun statusColor(status: TaskStatus): Color = when (status) {
 
 fun formatTime(time: Long): String =
     SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(time))
+
+@Preview(showBackground = true)
+@Composable
+private fun HomeScreenPreview() {
+    HomeScreen(
+        state = HomeUiState(),
+        tasks = emptyList(),
+        settings = Settings(),
+        onIntent = {},
+        snackbarHost = remember { SnackbarHostState() }
+    )
+}

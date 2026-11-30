@@ -1,0 +1,319 @@
+package io.savant.assey.ui.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import io.savant.assey.core.userMessage
+import io.savant.assey.data.chat.ChatApi
+import io.savant.assey.data.parser.MineruTokenChecker
+import io.savant.assey.data.store.SettingsStore
+import io.savant.assey.data.translate.TranslatorFactory
+import io.savant.assey.domain.ChatMessage
+import io.savant.assey.domain.ChatRequest
+import io.savant.assey.domain.ChatRole
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import javax.inject.Inject
+
+/**
+ * 设置页的唯一状态持有者。
+ *
+ * 全页只有一份 [SettingsUiState]：草稿、已保存快照、密钥显隐、自检结果、脏标记都在里面。
+ * 界面收到 [SettingsIntent] 后不做判断，交给这里改状态；需要提示或导航时通过
+ * [SettingsEffect] 发一次性事件——这样旋转屏幕不会重复弹提示，重组也不会重放动作。
+ *
+ * 保存与自检都在 `viewModelScope` 里跑，退出页面即取消，不会往已销毁的界面写状态。
+ */
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    private val store: SettingsStore,
+    private val tokenChecker: MineruTokenChecker,
+    private val translatorFactory: TranslatorFactory,
+    private val chatApi: ChatApi
+) : ViewModel() {
+
+    private val initial = store.snapshot()
+
+    private val _state = MutableStateFlow(
+        SettingsUiState(form = SettingsForm.from(initial), saved = initial)
+    )
+    val state: StateFlow<SettingsUiState> = _state.asStateFlow()
+
+    private val _effects = Channel<SettingsEffect>(Channel.BUFFERED)
+    val effects: Flow<SettingsEffect> = _effects.receiveAsFlow()
+
+    private var probeJob: Job? = null
+    private var saveJob: Job? = null
+
+    init {
+        // 别的地方（目前只有对话页复用 Key）改了设置时，跟着刷新「已保存」快照；
+        // 用户正在改的草稿不覆盖——正在敲的东西不能被后台写盘冲掉。
+        viewModelScope.launch {
+            store.state.collect { latest ->
+                _state.update { current ->
+                    val untouched = current.form == SettingsForm.from(current.saved)
+                    current.copy(
+                        saved = latest,
+                        form = if (untouched) SettingsForm.from(latest) else current.form
+                    )
+                }
+            }
+        }
+    }
+
+    fun onIntent(intent: SettingsIntent) {
+        when (intent) {
+            // 检测结论只对应「检测时那一份输入」：改了 Token 就把旧结论收起来，
+            // 否则会出现「改过了还显示有效」这种骗人的提示。
+            is SettingsIntent.TokenChanged -> _state.update { current ->
+                current.copy(
+                    form = current.form.copy(mineruToken = intent.value),
+                    probe = if (current.probe.target == ProbeTarget.TOKEN) {
+                        SettingsProbe.Idle
+                    } else {
+                        current.probe
+                    }
+                )
+            }
+            is SettingsIntent.ParserKindChanged -> editForm { it.copy(parserKind = intent.value) }
+            is SettingsIntent.DownloadModeChanged -> editForm { it.copy(downloadMode = intent.value) }
+            is SettingsIntent.DefaultModelChanged -> editForm { it.copy(defaultModel = intent.value) }
+            is SettingsIntent.LanguageChanged -> editForm { it.copy(language = intent.value) }
+            is SettingsIntent.OcrChanged -> editForm { it.copy(isOcr = intent.value) }
+            is SettingsIntent.FormulaChanged -> editForm { it.copy(enableFormula = intent.value) }
+            is SettingsIntent.TableChanged -> editForm { it.copy(enableTable = intent.value) }
+            is SettingsIntent.AutoTranslateChanged -> editForm { it.copy(autoTranslate = intent.value) }
+            is SettingsIntent.TranslatorProviderChanged ->
+                editEndpoint(ProbeTarget.TRANSLATOR) { it.withTranslatorProvider(intent.value) }
+
+            is SettingsIntent.TranslatorBaseUrlChanged ->
+                editEndpoint(ProbeTarget.TRANSLATOR) { it.copy(translatorBaseUrl = intent.value) }
+
+            is SettingsIntent.TranslatorModelChanged ->
+                editEndpoint(ProbeTarget.TRANSLATOR) { it.copy(translatorModel = intent.value) }
+
+            is SettingsIntent.TranslatorApiKeyChanged ->
+                editEndpoint(ProbeTarget.TRANSLATOR) { it.copy(translatorApiKey = intent.value) }
+
+            is SettingsIntent.ChatBaseUrlChanged ->
+                editEndpoint(ProbeTarget.CHAT) { it.copy(chatBaseUrl = intent.value) }
+
+            is SettingsIntent.ChatProviderChanged ->
+                editEndpoint(ProbeTarget.CHAT) { it.withChatProvider(intent.value) }
+
+            is SettingsIntent.ChatModelChanged ->
+                editEndpoint(ProbeTarget.CHAT) { it.copy(chatModel = intent.value) }
+
+            is SettingsIntent.ChatProtocolChanged ->
+                editEndpoint(ProbeTarget.CHAT) { it.copy(chatProtocol = intent.value) }
+
+            is SettingsIntent.ChatApiKeyChanged ->
+                editEndpoint(ProbeTarget.CHAT) { it.copy(chatApiKey = intent.value) }
+
+            is SettingsIntent.ChatPromptChanged -> editForm { it.copy(chatSystemPrompt = intent.value) }
+
+            is SettingsIntent.ToggleSecret -> _state.update { current ->
+                val secrets = current.secrets
+                current.copy(
+                    secrets = when (intent.field) {
+                        SecretField.MINERU_TOKEN -> secrets.copy(mineruToken = !secrets.mineruToken)
+                        SecretField.TRANSLATOR_KEY -> secrets.copy(translatorKey = !secrets.translatorKey)
+                        SecretField.CHAT_KEY -> secrets.copy(chatKey = !secrets.chatKey)
+                    }
+                )
+            }
+
+            SettingsIntent.TestToken -> testToken()
+            SettingsIntent.TestTranslator -> testTranslator()
+            SettingsIntent.TestChat -> testChat()
+            SettingsIntent.DismissProbe -> _state.update { it.copy(probe = SettingsProbe.Idle) }
+
+            SettingsIntent.Save -> save()
+            SettingsIntent.Revert -> _state.update {
+                it.copy(form = SettingsForm.from(it.saved), probe = SettingsProbe.Idle)
+            }
+
+            SettingsIntent.Back -> if (_state.value.isDirty) {
+                _state.update { it.copy(discardPrompt = true) }
+            } else {
+                emit(SettingsEffect.NavigateBack)
+            }
+
+            SettingsIntent.DismissDiscard -> _state.update { it.copy(discardPrompt = false) }
+            SettingsIntent.DiscardAndBack -> {
+                _state.update { it.copy(discardPrompt = false, form = SettingsForm.from(it.saved)) }
+                emit(SettingsEffect.NavigateBack)
+            }
+        }
+    }
+
+    private fun save() {
+        if (saveJob?.isActive == true) return
+        val current = _state.value
+        if (!current.isDirty) {
+            emit(SettingsEffect.Message("没有需要保存的修改"))
+            return
+        }
+        val next = current.form.toSettings()
+        saveJob = viewModelScope.launch {
+            _state.update { it.copy(saving = true) }
+            val result = runCatching {
+                // 写 prefs 与 Keystore 加密都是阻塞 IO
+                withContext(Dispatchers.IO) { store.update { next } }
+                next
+            }
+            // 成功时把清洗后的值写回草稿：否则输入框里的首尾空白会让「脏」永远为真
+            _state.update {
+                val savedNow = result.getOrNull()
+                it.copy(
+                    saving = false,
+                    saved = savedNow ?: it.saved,
+                    form = if (savedNow != null) SettingsForm.from(savedNow) else it.form
+                )
+            }
+            emit(
+                SettingsEffect.Message(
+                    result.fold(
+                        onSuccess = { "设置已保存，立即生效" },
+                        onFailure = { "保存失败：${it.userMessage()}" }
+                    )
+                )
+            )
+        }
+    }
+
+    private fun testToken() {
+        val token = _state.value.form.mineruToken.trim()
+        if (token.isEmpty()) {
+            emit(SettingsEffect.Message("先填 Token，再测试"))
+            return
+        }
+        probeJob?.cancel()
+        probeJob = viewModelScope.launch {
+            _state.update { it.copy(probe = SettingsProbe.Running(ProbeTarget.TOKEN)) }
+            // 读响应体是阻塞网络 IO，必须切到 IO 线程
+            val result = withContext(Dispatchers.IO) { tokenChecker.check(token) }
+            _state.update {
+                it.copy(
+                    probe = result.fold(
+                        onSuccess = {
+                            SettingsProbe.Success(ProbeTarget.TOKEN, "Token 有效，可以使用精准解析")
+                        },
+                        onFailure = {
+                            SettingsProbe.Failure(ProbeTarget.TOKEN, "Token 校验失败：${it.userMessage()}")
+                        }
+                    )
+                )
+            }
+        }
+    }
+
+    private fun testTranslator() {
+        val form = _state.value.form
+        probeJob?.cancel()
+        probeJob = viewModelScope.launch {
+            _state.update { it.copy(probe = SettingsProbe.Running(ProbeTarget.TRANSLATOR)) }
+            val probe = try {
+                val translator = translatorFactory.create(
+                    baseUrl = form.translatorBaseUrl.trim(),
+                    model = form.translatorModel.trim(),
+                    apiKey = form.translatorApiKey.trim()
+                )
+                val output = withContext(Dispatchers.IO) {
+                    withTimeout(PROBE_TIMEOUT_MS) {
+                        translator.translate(SAMPLE_SENTENCE, "中文") { _, _ -> }
+                    }
+                }
+                SettingsProbe.Success(ProbeTarget.TRANSLATOR, "翻译服务可用，示例：$output")
+            } catch (e: Throwable) {
+                // 页面销毁导致的取消不是失败结论，交回给取消逻辑
+                if (e is CancellationException) throw e
+                SettingsProbe.Failure(ProbeTarget.TRANSLATOR, "翻译服务不可用：${e.userMessage()}")
+            }
+            _state.update { it.copy(probe = probe) }
+        }
+    }
+
+    /**
+     * 对话自检：真发一条极短的消息。
+     *
+     * 不能拿翻译服务的测试代替——协议不同（Anthropic 走 `/v1/messages`、换鉴权头），
+     * 模型也可能不同，翻译能通不代表对话能通。这里刻意不带 System Prompt：
+     * 测的是「端点通不通」，不是「人格设定对不对」。
+     */
+    private fun testChat() {
+        val form = _state.value.form
+        // 与 ChatViewModel 的取值规则保持一致：留空回落到翻译服务的地址与 Key
+        val baseUrl = form.chatBaseUrl.trim().ifBlank { form.translatorBaseUrl.trim() }
+        if (baseUrl.isEmpty() || form.chatModel.isBlank()) {
+            emit(SettingsEffect.Message("先填对话的端点与模型名，再测试"))
+            return
+        }
+        probeJob?.cancel()
+        probeJob = viewModelScope.launch {
+            _state.update { it.copy(probe = SettingsProbe.Running(ProbeTarget.CHAT)) }
+            val probe = try {
+                val reply = withContext(Dispatchers.IO) {
+                    withTimeout(PROBE_TIMEOUT_MS) {
+                        chatApi.stream(
+                            ChatRequest(
+                                baseUrl = baseUrl,
+                                apiKey = form.chatApiKey.trim().ifBlank { form.translatorApiKey.trim() },
+                                model = form.chatModel.trim(),
+                                systemPrompt = null,
+                                messages = listOf(ChatMessage(role = ChatRole.USER, content = PROBE_QUESTION)),
+                                protocol = form.chatProtocol
+                            )
+                        ) { _ -> }
+                    }
+                }
+                SettingsProbe.Success(
+                    ProbeTarget.CHAT,
+                    "对话服务可用，模型回复：${reply.trim().take(60)}"
+                )
+            } catch (e: Throwable) {
+                if (e is CancellationException) throw e
+                SettingsProbe.Failure(ProbeTarget.CHAT, "对话服务不可用：${e.userMessage()}")
+            }
+            _state.update { it.copy(probe = probe) }
+        }
+    }
+
+    /**
+     * 改端点 / 模型 / Key 之后，上一次的检测结论就不再代表当前配置，顺手收回；
+     * 否则会出现「改完地址还挂着可用」这种骗人的卡片。
+     */
+    private fun editEndpoint(target: ProbeTarget, block: (SettingsForm) -> SettingsForm) {
+        _state.update { current ->
+            current.copy(
+                form = block(current.form),
+                probe = if (current.probe.target == target) SettingsProbe.Idle else current.probe
+            )
+        }
+    }
+
+    private inline fun editForm(block: (SettingsForm) -> SettingsForm) {
+        _state.update { it.copy(form = block(it.form)) }
+    }
+
+    private fun emit(effect: SettingsEffect) {
+        _effects.trySend(effect)
+    }
+
+    private companion object {
+        const val PROBE_TIMEOUT_MS = 90_000L
+        const val SAMPLE_SENTENCE = "The quick brown fox jumps over the lazy dog."
+        const val PROBE_QUESTION = "只回复 OK 两个字母，不要解释。"
+    }
+}

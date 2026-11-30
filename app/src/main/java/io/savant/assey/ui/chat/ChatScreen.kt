@@ -1,8 +1,5 @@
-package io.savant.assey.ui.screens
+package io.savant.assey.ui.chat
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,37 +39,64 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.savant.assey.domain.ChatMessage
 import io.savant.assey.domain.ChatSession
-import io.savant.assey.domain.Settings
 import io.savant.assey.ui.ChatViewModel
 import io.savant.assey.ui.components.MarkdownBubble
-import kotlinx.coroutines.launch
+import io.savant.assey.ui.home.formatTime
+
+/**
+ * 对话页入口：接上 [ChatUiState] 与一次性提示，另负责「离开前刷盘」。
+ */
+@Composable
+fun ChatRoute(
+    snackbarHost: SnackbarHostState,
+    modelName: String,
+    onBack: () -> Unit,
+    viewModel: ChatViewModel = hiltViewModel()
+) {
+    val state by viewModel.state.collectAsState()
+
+    LaunchedEffect(viewModel) {
+        // 进来先选一条会话（没有就保持欢迎页）
+        viewModel.ensureVisible()
+        viewModel.effects.collect { effect ->
+            when (effect) {
+                is ChatEffect.Message -> snackbarHost.showSnackbar(effect.text)
+            }
+        }
+    }
+
+    // 离开页面时把还在去抖窗口里的增量立刻写盘，别等进程被杀
+    DisposableEffect(Unit) {
+        onDispose { viewModel.flush() }
+    }
+
+    ChatScreen(
+        state = state,
+        modelName = modelName,
+        onIntent = viewModel::onIntent,
+        onBack = onBack,
+        snackbarHost = snackbarHost
+    )
+}
 
 /**
  * 对话页：单会话视图 + 底部输入栏，历史会话放在底部抽屉里。
@@ -83,45 +107,18 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
-    chat: ChatViewModel,
-    settings: Settings,
-    snackbarHost: SnackbarHostState,
-    onBack: () -> Unit
+    state: ChatUiState,
+    modelName: String,
+    onIntent: (ChatIntent) -> Unit,
+    onBack: () -> Unit,
+    snackbarHost: SnackbarHostState
 ) {
-    val sessions by chat.sessions.collectAsState()
-    val activeId by chat.activeId.collectAsState()
-    val streaming by chat.streaming.collectAsState()
-    val toast by chat.toast.collectAsState()
-
-    val session = sessions.firstOrNull { it.id == activeId }
-    var input by rememberSaveable { mutableStateOf("") }
-    val historySheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-
-    LaunchedEffect(toast) {
-        val message = toast ?: return@LaunchedEffect
-        snackbarHost.showSnackbar(message)
-        chat.consumeToast()
-    }
-
-    // 离开页面时把还在去抖窗口里的增量立刻写盘，别等进程被杀
-    DisposableEffect(Unit) {
-        onDispose { chat.flush() }
-    }
 
     // 新消息或流式增量都会改变长度，滚到底让用户看到最新内容
-    val lastLength = session?.messages?.lastOrNull()?.content?.length ?: 0
-    LaunchedEffect(session?.messages?.size, lastLength) {
-        val count = session?.messages?.size ?: 0
+    LaunchedEffect(state.messages.size, state.lastMessageLength) {
+        val count = state.messages.size
         if (count > 0) listState.scrollToItem(count - 1)
-    }
-
-    fun copy(text: String) {
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        manager.setPrimaryClip(ClipData.newPlainText("chat", text))
-        scope.launch { snackbarHost.showSnackbar("已复制") }
     }
 
     Scaffold(
@@ -130,12 +127,12 @@ fun ChatScreen(
                 title = {
                     Column {
                         Text(
-                            session?.title?.takeIf { it.isNotBlank() } ?: "对话",
+                            state.title,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
                         Text(
-                            settings.chatModel.ifBlank { "未配置对话服务" },
+                            modelName.ifBlank { "未配置对话服务" },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -147,12 +144,10 @@ fun ChatScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { scope.launch {
-                        historySheetState.expand()
-                    } }) {
+                    IconButton(onClick = { onIntent(ChatIntent.OpenHistory) }) {
                         Icon(Icons.Default.History, contentDescription = "历史对话")
                     }
-                    IconButton(onClick = chat::newSession) {
+                    IconButton(onClick = { onIntent(ChatIntent.NewSession) }) {
                         Icon(Icons.Default.Add, contentDescription = "新对话")
                     }
                 }
@@ -166,10 +161,10 @@ fun ChatScreen(
                 .fillMaxSize()
                 .imePadding()
         ) {
-            if (session == null || session.messages.isEmpty()) {
+            if (state.welcome) {
                 EmptyChat(
                     modifier = Modifier.weight(1f),
-                    onPick = { input = it }
+                    onPick = { onIntent(ChatIntent.InputChanged(it)) }
                 )
             } else {
                 LazyColumn(
@@ -180,15 +175,15 @@ fun ChatScreen(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(session.messages, key = { it.id }) { message ->
+                    items(state.messages, key = { it.id }) { message ->
                         MessageBubble(
                             message = message,
-                            streaming = streaming && message.id == session.messages.last().id,
-                            onCopy = { copy(message.content) },
-                            onRetry = { chat.regenerate() }
+                            streaming = state.streaming && message.id == state.messages.last().id,
+                            onCopy = { onIntent(ChatIntent.Copy(message.content)) },
+                            onRetry = { onIntent(ChatIntent.Regenerate) }
                         )
                     }
-                    if (streaming && session.messages.lastOrNull()?.content.isNullOrBlank()) {
+                    if (state.typing) {
                         item(key = "typing") {
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -211,37 +206,24 @@ fun ChatScreen(
             }
 
             InputBar(
-                value = input,
-                onValueChange = { input = it },
-                streaming = streaming,
-                onSend = {
-                    val text = input
-                    input = ""
-                    chat.send(text)
-                },
-                onStop = chat::stop
+                value = state.input,
+                onValueChange = { onIntent(ChatIntent.InputChanged(it)) },
+                streaming = state.streaming,
+                onSend = { onIntent(ChatIntent.Send) },
+                onStop = { onIntent(ChatIntent.Stop) }
             )
         }
     }
 
-        ModalBottomSheet(
-            onDismissRequest = { scope.launch {
-                historySheetState.hide()
-            } },
-            sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
-        ) {
+    if (state.historyOpen) {
+        ModalBottomSheet(onDismissRequest = { onIntent(ChatIntent.CloseHistory) }) {
             HistorySheet(
-                sessions = sessions,
-                activeId = activeId,
-                onOpen = { id ->
-                    chat.open(id)
-                    scope.launch {
-                        historySheetState.hide()
-                    }
-                },
-                onDelete = chat::delete
+                sessions = state.sessions,
+                activeId = state.activeId,
+                onOpen = { onIntent(ChatIntent.OpenSession(it)) },
+                onDelete = { onIntent(ChatIntent.DeleteSession(it)) }
             )
-
+        }
     }
 }
 

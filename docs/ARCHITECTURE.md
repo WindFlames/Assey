@@ -30,8 +30,9 @@ Assey 是一个个人自用的单文档工具：**PDF → Markdown → 中文**�
                     │ 只读 StateFlow + 调 ViewModel
 ┌───────────────────▼─────────────────────────┐
 │ ViewModel（Hilt 注入）                        │
-│ AppViewModel：导航、导入、导出、测试、提示      │
-│ ChatViewModel：会话与流式输出                  │
+│ AppViewModel：导航/导入/导出 + 首页、任务页状态   │
+│ SettingsViewModel：设置草稿、保存、联网自检      │
+│ ChatViewModel：会话、流式输出、对话页状态        │
 └───────────────────┬─────────────────────────┘
                     │
 ┌───────────────────▼─────────────────────────┐
@@ -63,12 +64,51 @@ Assey 是一个个人自用的单文档工具：**PDF → Markdown → 中文**�
 | 单 Activity + 类型化路由（Navigation Compose） | 4 个目的地集中在 `AsseyRoot` 的 `NavHost` 里声明；`task/{taskId}` 用 `navArgument` 约束类型，返回栈与进程重建恢复都交给 NavController |
 | Hilt + KSP（`di/AppModule`） | 依赖图写在构造签名里，缺依赖编译期就报错；`TaskService` 也能直接注入 `TaskRunner`，不必再伸手去 Application 里掏容器 |
 | ViewModel 持有 UI 状态 | 旋转屏幕不再依赖「Activity 重建时把路由存进 Bundle」这类手工接力；协程跟随 `viewModelScope` 自动取消 |
+| 一页一份 UiState | 首页、任务页、设置页、对话页各只有一份不可变状态，组合函数只渲染状态、只发意图；「有没有改动」「能不能保存」「是不是在看译文」这类派生量在状态里算，界面不再用 `rememberSaveable` 拼表单、也不再分别 collect 四五个 StateFlow |
 | StateFlow + JSON 文件持久化 | 任务数量少，不需要 Room；400ms 节流原子写足够 |
 | 前台服务承载流水线 | Activity 销毁不影响任务，通知栏可取消 |
 | 后端接口 + 工厂 | 后端专有参数（`batch_id`、`chat_template_kwargs`）不进入领域模型和 UI |
 | 翻译引擎与 HTTP 解耦 | 保护/分块/校验可用纯 JVM 单测覆盖，不依赖 Android |
 | Markdown 交给 huarangmeng 引擎 | CommonMark 0.31.2 全量 + GFM + 代码高亮 + LaTeX + 流式增量，自研那套只能覆盖论文常见结构；`MarkdownDocument` / `MarkdownBubble` 两个出口分别管整页与气泡 |
 | 图片只读落盘副本 | 解析结果的图片就在任务目录里，`BitmapFactory` 采样解码即可，不引入图片缓存层，也不加载外链图片 |
+
+### UI 状态约定（UiState）
+
+每个页面只有一份 UI 状态，界面是它的纯函数：
+
+```
+XxxUiState     不可变 data class：页面用到的全部数据 + 派生量（isDirty / canSave / busy）
+XxxIntent      sealed interface：用户动作。组合函数只发意图，不做判断
+XxxEffect      sealed interface：一次性副作用（提示、导航），走 Channel，重组与旋转不重放
+XxxViewModel   StateFlow<XxxUiState> 是唯一写入口，协程跟随 viewModelScope 取消
+```
+
+四个页面都是这一套，状态归属按「谁真正拥有这些动作」划分：
+
+| 页面 | 文件 | 状态持有者 |
+| --- | --- | --- |
+| 首页 | `ui/home/HomeUiState.kt`、`HomeScreen.kt` | `AppViewModel`（导入要建任务、要跳转，本来就是它的职责） |
+| 任务页 | `ui/tasks/TaskUiState.kt`、`TaskScreen.kt` | `AppViewModel`（由任务列表 + 页内 tab/确认框 + 发布状态 combine 出来） |
+| 设置页 | `ui/settings/SettingsUiState.kt`、`SettingsViewModel.kt`、`SettingsScreen.kt` | 自己的 `SettingsViewModel`（纯表单 + 自检，自成一体） |
+| 对话页 | `ui/chat/ChatUiState.kt`、`ChatViewModel.kt`、`ChatScreen.kt` | 自己的 `ChatViewModel`（会话与流式，随目的地销毁） |
+
+每个页面都是 `XxxRoute`（接线：collect 状态、收 Effect、转发 Intent）+ `XxxScreen`（纯渲染，可直接 Preview）。
+
+几条落地规则：
+
+- **草稿与已保存分开**：`form` 是用户正在敲的原始值，`saved` 是 `SettingsStore` 里的快照；
+  `isDirty` 用 `form != SettingsForm.from(saved)` 一次结构相等算出来，不维护逐字段脏标记。
+- **清洗只在落盘时做**：`SettingsForm.toSettings()` 负责 trim 与「语言留空回落 `ch`」，
+  保存成功后把清洗结果写回草稿，避免首尾空白让页面一直显示「有未保存的修改」。
+- **派生量进状态，别在界面里拼**：任务页的「有没有译文、是不是在看译文、该渲染哪个文件」
+  都是 `TaskUiState` 的 getter，`tab` 的归一化（译文没了退回原文）在 ViewModel 里做，
+  界面不用再拿 `LaunchedEffect` 纠正状态。
+- **需要确认的动作归 ViewModel**：有未保存修改时按返回，ViewModel 只置 `discardPrompt`，
+  界面渲染确认框；系统返回键用 `BackHandler` 转发同一个 `SettingsIntent.Back`。
+- **副作用不进状态**：提示与导航走 `Channel`，避免旋转屏幕后重放弹窗或重复返回。
+- **页内开关也进状态**：导入面板、历史会话面板、删除确认框这些「纯视觉」开关同样放进 `UiState`，
+  好处是旋转屏幕不丢、返回栈重建后与业务状态一致；只有真正的瞬时渲染细节（滚动位置、
+  `AnimatedVisibility` 的中间帧）才留在组合函数里。
 
 ## 3. 关键数据模型
 
@@ -101,7 +141,7 @@ DRAFT
 ### 本地文件 / 分享
 
 1. `MainActivity` 处理 `ACTION_SEND` / `ACTION_VIEW`，取出 `Uri`。
-2. `AppViewModel.importUri` / `importUris`（文件选择器支持多选）：
+2. `AppViewModel.importUri` / `importUris`（文件选择器支持多选；首页通过 `HomeIntent.Import` 转发到这里）：
    - 尝试 `takePersistableUriPermission`，保证后台服务仍能读。
    - 读取文件名、MIME、大小；**超过 20MB 直接拒绝，不复制、不上传**。
    - 重复判定：同一文档 URI，或「文件名 + 大小」一致的任务已存在时**不解析**，提示并跳到已有任务；
@@ -217,6 +257,11 @@ chunks.joinToString("") { it.text + it.joiner } == source
 `TranslatorFactory` 不预设厂商默认值：设置页填的 Base URL + 模型名 + Key 就是全部配置，
 没填齐时直接抛 `TranslationError`（手动重试会先被 `translatorReady` 拦下并提示）。
 
+设置页的「服务商」下拉（`domain/ModelProviders.kt`）只是**填写助手**：选中后把端点与推荐模型写进草稿，
+落盘仍然只有 Base URL / 模型 / Key 三个显式字段。当前选中的服务商由地址反推（忽略大小写、末尾斜杠与
+可选的 `/v1`），所以手改地址后界面会自动回到「自定义」，不会出现「写着 DeepSeek、地址却是别家」的
+自相矛盾状态。翻译的候选里没有 Anthropic——翻译链路只有 OpenAI 兼容一种实现，摆上去只会配出必然失败的组合。
+
 - Base URL 含 `index-translate` → `IndexTranslateTranslator`
   - 必须自定义 `User-Agent`（否则 412）
   - `Authorization: Bearer EMPTY`（未填 Key 时，由 `blankKeyToken` 覆盖）
@@ -234,6 +279,10 @@ chunks.joinToString("") { it.text + it.joiner } == source
 | Anthropic Messages | `/v1/messages` | `x-api-key` + `anthropic-version` | `content_block_delta.delta.text` |
 
 - 协议由设置里的 `ChatProtocol` 决定，`AUTO` 时按地址猜（含 `anthropic` / `claude` 走 Anthropic）。
+  选了 Anthropic 预设时协议会被一起切到 `ANTHROPIC`，换回 OpenAI 兼容的服务商时又回到 `AUTO`，
+  免得「端点换了、协议还留在 Messages」。
+- 「测试对话服务」真发一条极短消息（不带 System Prompt，测的是端点而不是人格设定）。
+  不能拿翻译服务的测试代替：协议与鉴权头不同，模型也可能不同，翻译能通不代表对话能通。
 - Anthropic 的路径会自动补 `/v1`；`system` 放顶层，`max_tokens` 必填（默认 4096），
   流结束是 `message_stop` 而不是 `[DONE]`。
 - `ChatTurns.kt` 统一裁剪上下文：丢掉错误/空占位、合并连续同角色、丢掉开头的 assistant
@@ -265,7 +314,11 @@ chunks.joinToString("") { it.text + it.joiner } == source
 
 - Token / API Key 用 Tink 加密后落盘：AES-256-GCM 数据密钥（keyset）经 Android Keystore
   里的 Master Key 加密，密文带字段 AAD，界面脱敏。
-- Token 输入会清理 `Bearer ` 前缀、引号与空白。
+- Token 输入在保存时只去首尾空白（`SettingsForm.toSettings()`），不猜测前缀；界面只露出首尾几位。
+- Token 的结论只有一处出口：输入框的 `supportingText`。本地先认「明显有误」（带 `Bearer ` 前缀、
+  填成链接、混入中文/空白、长度过短），联网检测由右侧图标按钮手动触发，结论同样落在这行提示里，
+  不另开结果卡片。改了 Token 就把旧结论收回（`SettingsIntent.TokenChanged` 重置 TOKEN 探针），
+  避免「改过还显示有效」。
 - 预签名上传不带鉴权头与 `Content-Type`，避免签名不匹配。
 - 上传、下载、`content://` 复制全部流式处理，不整文件进内存。
 - 解压前规范化路径，拒绝 `../` 越界（Zip Slip）。
@@ -325,9 +378,13 @@ chunks.joinToString("") { it.text + it.joiner } == source
 
 - [ ] Token 加密保存，重装前不丢失
 - [ ] Token 输入框脱敏，可切换显示
-- [ ] 「测试 Token 是否有效」给出明确结果
+- [ ] 「测试 Token 是否有效」（输入框右侧图标）给出明确结果
 - [ ] 翻译 Base URL / 模型 / Key 可修改
+- [ ] 选服务商会自动填端点与推荐模型，改地址后回落到「自定义」
+- [ ] 模型可从候选里选，也可直接手填
 - [ ] 「测试翻译服务」能返回示例译文
+- [ ] 「测试对话服务」能返回模型回复；改了端点/模型/Key 后旧结论自动消失
+- [ ] 改了没保存就返回（含系统返回键），会先提示「放弃未保存的修改？」
 
 ## 11. 简化说明
 

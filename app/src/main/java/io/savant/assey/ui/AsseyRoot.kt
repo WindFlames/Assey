@@ -6,23 +6,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import io.savant.assey.ui.screens.ChatScreen
-import io.savant.assey.ui.screens.HomeScreen
-import io.savant.assey.ui.screens.SettingsScreen
-import io.savant.assey.ui.screens.TaskScreen
+import io.savant.assey.ui.chat.ChatRoute
+import io.savant.assey.ui.home.HomeRoute
+import io.savant.assey.ui.settings.SettingsRoute
+import io.savant.assey.ui.tasks.TaskRoute
 
 /**
  * 导航图。
  *
  * 四个目的地都在这一处声明，ViewModel 只发 [NavTarget] 事件，不直接持有 NavController。
- * AppViewModel 由 Activity 传入（它还要处理外部 Intent），对话页的 ViewModel
- * 则绑定在 chat 这个目的地的作用域上，退出对话页就销毁、顺带把未落盘的增量刷掉。
+ * 每个目的地都对应一份 UiState：首页/任务页的 UiState 由 AppViewModel 持有（它们的动作
+ * 本来就是这个 ViewModel 的事），设置页与对话页各有自己的 ViewModel。
  */
 private object Routes {
     const val HOME = "home"
@@ -35,7 +34,6 @@ private object Routes {
 @Composable
 fun AsseyRoot(app: AppViewModel) {
     val navController = rememberNavController()
-    val tasks by app.tasks.collectAsState()
     val settings by app.settings.collectAsState()
     val toast by app.toast.collectAsState()
     val snackbarHost = remember { SnackbarHostState() }
@@ -72,12 +70,7 @@ fun AsseyRoot(app: AppViewModel) {
 
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
-            HomeScreen(
-                tasks = tasks,
-                settings = settings,
-                controller = app,
-                snackbarHost = snackbarHost
-            )
+            HomeRoute(app = app, snackbarHost = snackbarHost)
         }
 
         composable(
@@ -85,29 +78,21 @@ fun AsseyRoot(app: AppViewModel) {
             arguments = listOf(navArgument(Routes.TASK_ARG) { type = NavType.StringType })
         ) { entry ->
             val taskId = entry.arguments?.getString(Routes.TASK_ARG).orEmpty()
-            val task = tasks.firstOrNull { it.id == taskId }
-            // 每次进入任务页都确认一次下载目录里的结果还在（可能被用户或清理软件删掉）
-            LaunchedEffect(taskId) { app.verifyPublication(taskId) }
-            TaskScreen(
-                task = task,
-                controller = app,
-                snackbarHost = snackbarHost
-            )
+            TaskRoute(taskId = taskId, app = app, snackbarHost = snackbarHost)
         }
 
         composable(Routes.SETTINGS) {
-            SettingsScreen(
-                settings = settings,
-                controller = app,
-                snackbarHost = snackbarHost
+            SettingsRoute(
+                snackbarHost = snackbarHost,
+                onBack = { app.back() }
             )
         }
 
         composable(Routes.CHAT) {
-            ChatScreen(
-                chat = hiltViewModel(),
-                settings = settings,
+            // 对话页的 ViewModel 绑在这个目的地上，退出即销毁、顺带把未落盘的增量刷掉
+            ChatRoute(
                 snackbarHost = snackbarHost,
+                modelName = settings.chatModel,
                 onBack = { app.back() }
             )
         }
