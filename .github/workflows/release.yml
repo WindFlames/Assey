@@ -179,7 +179,7 @@ jobs:
 
     steps:
       - name: Download APK
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: assey-release-${{ needs.build.outputs.version_name }}
           path: dist
@@ -191,7 +191,7 @@ jobs:
           APK=$(find dist -maxdepth 1 -name '*.apk' -print -quit)
           [[ -n "${APK}" ]] || { echo "::error::构件里没有 APK"; exit 1; }
           mv "${APK}" "dist/Assey-${GITHUB_REF_NAME}.apk"
-          cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+#          cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
@@ -201,5 +201,5 @@ jobs:
           generate_release_notes: true
           files: |
             dist/Assey-*.apk
-            dist/SHA256SUMS.txt
+#            dist/SHA256SUMS.txt
           fail_on_unmatched_files: true

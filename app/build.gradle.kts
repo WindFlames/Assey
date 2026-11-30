@@ -41,6 +41,8 @@ android {
                 storePassword = signingValue("ASSEY_KEYSTORE_PASSWORD", "storePassword")
                 keyAlias = signingValue("ASSEY_KEY_ALIAS", "keyAlias")
                 keyPassword = signingValue("ASSEY_KEY_PASSWORD", "keyPassword")
+                enableV3Signing = true
+                enableV2Signing = false
             }
         }
     }
