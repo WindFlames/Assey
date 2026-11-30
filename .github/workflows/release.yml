@@ -22,12 +22,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build release APK
+  # 构建与发布放在同一个 job：产物只有一个 APK，没必要先传到 artifact 再下载回来。
+  # tag 时直接拿工作区里的文件建 Release；手动跑时才把 APK 传成 artifact 给人下。
+  release:
+    name: Build & publish
     runs-on: ubuntu-latest
-    outputs:
-      version_name: ${{ steps.version.outputs.name }}
-      version_code: ${{ steps.version.outputs.code }}
+    # 建 Release 要写权限（原先是 publish job 单独申请的）
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -146,12 +148,23 @@ jobs:
             -Pandroid.builder.sdkDownload=true \
             --stacktrace
 
-      - name: Verify APK
+      # 一次走完：找到 APK、改名、验签，把路径交给后面的 Release / artifact 步骤
+      - name: Name & verify APK
+        id: apk
         shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
           set -euo pipefail
           APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)
           [[ -n "${APK}" ]] || { echo "::error::没有生成 release APK"; exit 1; }
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            OUT="Assey-${GITHUB_REF_NAME}.apk"
+          else
+            OUT="Assey-${VERSION_NAME}.apk"
+          fi
+          mv "${APK}" "app/build/outputs/apk/release/${OUT}"
+          APK="app/build/outputs/apk/release/${OUT}"
           ls -lh "${APK}"
           SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
           APKSIGNER=$(find "${SDK}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)
@@ -160,46 +173,24 @@ jobs:
           else
             echo "::notice::未找到 apksigner，跳过签名校验"
           fi
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: assey-release-${{ steps.version.outputs.name }}
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-          retention-days: 14
-
-  publish:
-    name: Publish GitHub Release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download APK
-        uses: actions/download-artifact@v8
-        with:
-          name: assey-release-${{ needs.build.outputs.version_name }}
-          path: dist
-
-      - name: Rename & checksum
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK=$(find dist -maxdepth 1 -name '*.apk' -print -quit)
-          [[ -n "${APK}" ]] || { echo "::error::构件里没有 APK"; exit 1; }
-          mv "${APK}" "dist/Assey-${GITHUB_REF_NAME}.apk"
-#          cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+          echo "path=${APK}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           name: Assey ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
           generate_release_notes: true
-          files: |
-            dist/Assey-*.apk
-#            dist/SHA256SUMS.txt
+          files: ${{ steps.apk.outputs.path }}
           fail_on_unmatched_files: true
+
+      # 手动触发没有 Release 可挂，APK 传成 artifact 供自测下载；tag 时不再重复上传
+      - name: Upload APK artifact
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: assey-release-${{ steps.version.outputs.name }}
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
