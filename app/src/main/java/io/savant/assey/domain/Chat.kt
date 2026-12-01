@@ -34,17 +34,29 @@ data class ChatSession(
     val messages: List<ChatMessage> = emptyList()
 )
 
-/** 对话协议：决定请求路径、鉴权头和响应怎么解析。 */
+/**
+ * 对话协议：决定请求路径、请求体形状、鉴权头和响应怎么解析。
+ *
+ * 三种协议都由项目自己解析 SSE（见 `data/chat/StreamDecoders.kt`），不引厂商 SDK：
+ * Anthropic 官方 SDK 一个包就 48.8MB，R8 之后仍要多带 3MB，只为三四个网页请求不划算。
+ */
 enum class ChatProtocol(val label: String) {
-    /** 按地址猜：含 anthropic / claude 的走 Anthropic，其余按 OpenAI 处理。 */
+    /** 按地址猜：含 anthropic / claude 的走 Messages，其余按 Chat Completions 处理。 */
     AUTO("自动识别"),
-    OPENAI("OpenAI 兼容"),
-    ANTHROPIC("Anthropic");
+
+    /** OpenAI `POST /chat/completions`，兼容面最广（DeepSeek / vLLM / 中转站都认）。 */
+    CHAT_COMPLETIONS("Chat Completions"),
+
+    /** OpenAI `POST /responses`，新版接口；`input` 与 `max_output_tokens` 和上面不同。 */
+    RESPONSES("Responses"),
+
+    /** Anthropic `POST /v1/messages`，`system` 是顶层字段、`max_tokens` 必填。 */
+    ANTHROPIC("Messages");
 
     fun resolve(baseUrl: String): ChatProtocol = when (this) {
         AUTO -> {
             val url = baseUrl.lowercase()
-            if (url.contains("anthropic") || url.contains("claude")) ANTHROPIC else OPENAI
+            if (url.contains("anthropic") || url.contains("claude")) ANTHROPIC else CHAT_COMPLETIONS
         }
 
         else -> this

@@ -55,6 +55,7 @@ class SettingsViewModel @Inject constructor(
 
     private var probeJob: Job? = null
     private var saveJob: Job? = null
+    private var modelsJob: Job? = null
 
     init {
         // 别的地方（目前只有对话页复用 Key）改了设置时，跟着刷新「已保存」快照；
@@ -107,19 +108,19 @@ class SettingsViewModel @Inject constructor(
                 editEndpoint(ProbeTarget.TRANSLATOR) { it.copy(translatorApiKey = intent.value) }
 
             is SettingsIntent.ChatBaseUrlChanged ->
-                editEndpoint(ProbeTarget.CHAT) { it.copy(chatBaseUrl = intent.value) }
+                editEndpoint(ProbeTarget.CHAT, resetModels = true) { it.copy(chatBaseUrl = intent.value) }
 
             is SettingsIntent.ChatProviderChanged ->
-                editEndpoint(ProbeTarget.CHAT) { it.withChatProvider(intent.value) }
+                editEndpoint(ProbeTarget.CHAT, resetModels = true) { it.withChatProvider(intent.value) }
 
             is SettingsIntent.ChatModelChanged ->
                 editEndpoint(ProbeTarget.CHAT) { it.copy(chatModel = intent.value) }
 
             is SettingsIntent.ChatProtocolChanged ->
-                editEndpoint(ProbeTarget.CHAT) { it.copy(chatProtocol = intent.value) }
+                editEndpoint(ProbeTarget.CHAT, resetModels = true) { it.copy(chatProtocol = intent.value) }
 
             is SettingsIntent.ChatApiKeyChanged ->
-                editEndpoint(ProbeTarget.CHAT) { it.copy(chatApiKey = intent.value) }
+                editEndpoint(ProbeTarget.CHAT, resetModels = true) { it.copy(chatApiKey = intent.value) }
 
             is SettingsIntent.ChatPromptChanged -> editForm { it.copy(chatSystemPrompt = intent.value) }
 
@@ -137,6 +138,7 @@ class SettingsViewModel @Inject constructor(
             SettingsIntent.TestToken -> testToken()
             SettingsIntent.TestTranslator -> testTranslator()
             SettingsIntent.TestChat -> testChat()
+            SettingsIntent.FetchChatModels -> fetchChatModels()
             SettingsIntent.DismissProbe -> _state.update { it.copy(probe = SettingsProbe.Idle) }
 
             SettingsIntent.Save -> save()
@@ -300,14 +302,65 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
+     * 读对话端点的模型清单。
+     *
+     * 这是唯一一个「不用先有模型名」的按钮：用户往往只知道 Base URL 与 Key，
+     * 让模型名从端点读回来，比让他去翻文档抄一遍靠谱。读失败不清空已有候选。
+     */
+    private fun fetchChatModels() {
+        val form = _state.value.form
+        val baseUrl = form.chatBaseUrl.trim().ifBlank { form.translatorBaseUrl.trim() }
+        if (baseUrl.isEmpty()) {
+            emit(SettingsEffect.Message("先填 Base URL，再读模型列表"))
+            return
+        }
+        if (modelsJob?.isActive == true) return
+        val apiKey = form.chatApiKey.trim().ifBlank { form.translatorApiKey.trim() }
+        modelsJob = viewModelScope.launch {
+            _state.update { it.copy(fetchingChatModels = true) }
+            val result = runCatching {
+                withTimeout(MODELS_TIMEOUT_MS) { chatApi.models(baseUrl, apiKey, form.chatProtocol) }
+            }
+            _state.update { current ->
+                current.copy(
+                    fetchingChatModels = false,
+                    fetchedChatModels = result.getOrDefault(current.fetchedChatModels)
+                )
+            }
+            emit(
+                SettingsEffect.Message(
+                    result.fold(
+                        onSuccess = { models ->
+                            if (models.isEmpty()) {
+                                "端点没有返回任何模型"
+                            } else {
+                                "读到 ${models.size} 个模型，点模型框选择"
+                            }
+                        },
+                        onFailure = { "读取模型列表失败：${it.userMessage()}" }
+                    )
+                )
+            )
+        }
+    }
+
+    /**
      * 改端点 / 模型 / Key 之后，上一次的检测结论就不再代表当前配置，顺手收回；
      * 否则会出现「改完地址还挂着可用」这种骗人的卡片。
+     *
+     * [resetModels] 用于端点、协议、Key 变化：读回来的模型清单只对当时的端点有效，
+     * 换一家还留着上一家的候选，点一下就是一个必然失败的模型名。
      */
-    private fun editEndpoint(target: ProbeTarget, block: (SettingsForm) -> SettingsForm) {
+    private fun editEndpoint(
+        target: ProbeTarget,
+        resetModels: Boolean = false,
+        block: (SettingsForm) -> SettingsForm
+    ) {
         _state.update { current ->
             current.copy(
                 form = block(current.form),
-                probe = if (current.probe.target == target) SettingsProbe.Idle else current.probe
+                probe = if (current.probe.target == target) SettingsProbe.Idle else current.probe,
+                fetchedChatModels = if (resetModels) emptyList() else current.fetchedChatModels
             )
         }
     }
@@ -322,6 +375,8 @@ class SettingsViewModel @Inject constructor(
 
     private companion object {
         const val PROBE_TIMEOUT_MS = 90_000L
+        /** 读模型列表不该拖太久：中转查上游有时很慢，但 30 秒还没回就该报错。 */
+        const val MODELS_TIMEOUT_MS = 30_000L
         const val SAMPLE_SENTENCE = "The quick brown fox jumps over the lazy dog."
         const val PROBE_QUESTION = "只回复 OK 两个字母，不要解释。"
     }

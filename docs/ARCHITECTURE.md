@@ -308,33 +308,40 @@ chunks.joinToString("") { it.text + it.joiner } == source
 
 ### 7.5 对话（Chat）
 
-`ChatApi` 是协议中间层，上层只看到「送一轮上下文，收文本增量」：
+`ChatApi` 是协议中间层，上层只看到「送一轮上下文，收文本增量」。
+**三套协议都自己解析 SSE，不引厂商 SDK**：
 
-| 协议 | 实现 | 地址 | 增量来源 |
+| 协议 | 请求 | 地址 | 增量来源 |
 |---|---|---|---|
-| OpenAI 兼容 | 自己解析 SSE（`okhttp-sse`） | 相对路径 `chat/completions` | `choices[].delta.content` |
-| Anthropic Messages | **官方 SDK**（`com.anthropic:anthropic-java`） | SDK 自己处理 `/v1/messages` 与 `x-api-key`、`anthropic-version` | `content_block_delta` 事件 |
+| Chat Completions | `messages` + `max_tokens` | 相对路径 `chat/completions` | `choices[].delta.content`（也认 `message.content` 与分段数组） |
+| Responses | `input` + `instructions` + `max_output_tokens` | 相对路径 `responses` | `response.output_text.delta`，`response.completed` 收流 |
+| Anthropic Messages | `system` 顶层 + `max_tokens` 必填 | 相对路径 `v1/messages`（base 归一成域名根） | `content_block_delta`（`text_delta`）与 `content_block_start` |
 
-- 协议由设置里的 `ChatProtocol` 决定，`AUTO` 时按地址猜（含 `anthropic` / `claude` 走 Anthropic）。
-  选了 Anthropic 预设时协议会被一起切到 `ANTHROPIC`，换回 OpenAI 兼容的服务商时又回到 `AUTO`，
-  免得「端点换了、协议还留在 Messages」。
+- 解码器是**纯函数**（`StreamDecoders.kt`：`ChatCompletionsDecoder` / `ResponsesDecoder` /
+  `AnthropicDecoder`），输入一帧字符串、输出「文本 / 结束 / 无关」，因此能直接单测，
+  不用伪造事件流。三种协议的循环体（含非流式兜底）收在 `SseChatBackend` 里，只写一遍。
+- 为什么不用 Anthropic 官方 SDK：`anthropic-java-core` 单个 jar 48.8MB（含整套 beta / bedrock
+  模型类与 native-image 元数据），R8 之后安装包仍要多 3.3MB（v2.2.0 → v2.3.0 实测），
+  而这里真正用到的只有一条 SSE 流。手写下来是三类事件、两个 header。
+- 协议由设置里的 `ChatProtocol` 决定，`AUTO` 时按地址猜（含 `anthropic` / `claude` 走 Messages，
+  其余走 Chat Completions）。选了 Anthropic 预设时协议会被一起切到 `ANTHROPIC`，
+  换回 OpenAI 兼容的服务商时又回到 `AUTO`，免得「端点换了、协议还留在 Messages」。
+- **Responses 侧不发 `temperature`**：那一侧多是推理模型（o 系列、gpt-5），传了直接 400；
+  Chat Completions 侧照旧发，因为那边的用户常常真要调。
 - 「测试对话服务」真发一条极短消息（不带 System Prompt，测的是端点而不是人格设定）。
   不能拿翻译服务的测试代替：协议与鉴权头不同，模型也可能不同，翻译能通不代表对话能通。
-- Anthropic 交给 SDK 的理由：流式事件有类型（`content_block_delta` / `message_stop`）、
-  错误有分类（`Authentication` / `RateLimit` / `Api`），比手写 JSON 抠 `type` 字段稳；
-  `system` 放顶层、`max_tokens` 必填这些细节也由 `MessageCreateParams` 兜住。
-  我们对它只做两件事：把回调式异步流用 `Channel` 桥成挂起式；把用户填的
-  `.../v1/messages` 归一成 SDK 认的 baseUrl。
-  中转站忽略 `stream:true` 直接回整段 JSON 时，SDK 会按事件流解析失败，此时退回一次
-  非流式 `messages().create()`（只要还没往外吐过字）。
+- **模型列表**（`ChatModelCatalog`）：「读取模型列表」按钮按协议取
+  `GET models`（OpenAI 兼容 / Responses）或 `GET v1/models`（Anthropic，必须带
+  `limit=1000` 并按 `last_id` 翻页，默认只回 20 条）。解析成 `data[].id` /
+  `models[].name` / 裸数组三种形状，结果灌进模型下拉框；换端点、协议或 Key 时清空候选。
 - `ChatTurns.kt` 统一裁剪上下文：丢掉错误/空占位、合并连续同角色、丢掉开头的 assistant
   （Anthropic 要求首条是 user）。
-- OpenAI 兼容侧仍自己解析事件流：各家（DeepSeek / vLLM / 中转站）的 chunk 字段并不完全一致，
-  适配 SDK 反而更脆。事件流交给 `okhttp-sse`（多行 `data:` 合并、注释/心跳、`retry` 都由它处理）；
+- 事件流交给 `okhttp-sse`（多行 `data:` 合并、注释/心跳、`retry` 都由它处理）；
   `Api.sse()` 把回调式 `EventSourceListener` 包成挂起式 `SseSession`，
   取消时 `call.cancel()` + 关闭 Channel，不会留下悬挂的 socket。
 - 中转站忽略 `stream:true` 返回整段 JSON 时，`SseFrame.Plain` 把响应体原样交给上层走非流式解析。
-- `Auth.Token(name)` 把凭据放进任意 header，`Authorization` 不再是唯一选择。
+- `Auth.Token(name)` 把凭据放进任意 header（Anthropic 的 `x-api-key` 走这条），
+  `Authorization` 不再是唯一选择。
 
 ## 8. 保存、导出与分享
 

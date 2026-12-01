@@ -35,31 +35,12 @@
 -dontwarn org.openjsse.**
 
 # ---------------------------------------------------------------------------
-# 对话：Anthropic 官方 SDK
+# 对话协议
 #
-# SDK 自带 META-INF/proguard/anthropic-java-core.pro（R8 自动读取），
-# 「Jackson 反射构造 com.anthropic.** 模型类」的规则由它负责，而且写成
-# `-if ... -keep,allowobfuscation`：没被引用到的模型类照样能裁掉。
-#
-# Jackson 自己不发行规则，它读的是注解、泛型签名和 Kotlin 元数据，全模式下
-# 这些都会被当无用信息删掉。但本程序并不直接用 Jackson（全项目零 import），
-# 唯一使用方是 SDK，所以不整包 keep，只用 allowshrinking 放开裁剪：
-# 没人引用就连类带成员整段消失，被引用到则成员名与结构原样保留。
+# 三种协议（Chat Completions / Responses / Messages）都用 okhttp-sse 自己解析 JSON，
+# 不引厂商 SDK，因此这里不需要任何 keep 规则：DTO 走 kotlinx.serialization 的
+# 静态序列化器，取字段走 JsonObject 的键名，全程没有反射。
 # ---------------------------------------------------------------------------
--keep,allowshrinking class com.fasterxml.jackson.annotation.** { *; }
--keep,allowshrinking class com.fasterxml.jackson.core.** { *; }
--keep,allowshrinking class com.fasterxml.jackson.databind.** { *; }
--keep,allowshrinking class com.fasterxml.jackson.module.kotlin.** { *; }
--keep,allowshrinking class com.fasterxml.jackson.datatype.jdk8.** { *; }
--keep,allowshrinking class com.fasterxml.jackson.datatype.jsr310.** { *; }
--dontwarn com.fasterxml.jackson.**
-# SDK 的可选能力（webhook、OpenAPI schema、otel 上报）用不到但会有类引用
--dontwarn com.standardwebhooks.**
--dontwarn com.github.victools.**
--dontwarn io.swagger.**
--dontwarn io.opentelemetry.**
--dontwarn java.lang.management.**
--dontwarn javax.annotation.**
 
 # ---------------------------------------------------------------------------
 # 业务类型

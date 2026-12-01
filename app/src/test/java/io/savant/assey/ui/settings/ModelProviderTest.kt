@@ -64,7 +64,7 @@ class ModelProviderTest {
 
     @Test
     fun `对话选 Anthropic 会把协议一起切过去`() {
-        val after = SettingsForm(chatProtocol = ChatProtocol.OPENAI)
+        val after = SettingsForm(chatProtocol = ChatProtocol.CHAT_COMPLETIONS)
             .withChatProvider(ModelProvider.ANTHROPIC)
 
         assertEquals(ModelProvider.ANTHROPIC.baseUrl, after.chatBaseUrl)
@@ -78,8 +78,8 @@ class ModelProviderTest {
             .withChatProvider(ModelProvider.DEEPSEEK)
 
         assertEquals(ChatProtocol.AUTO, after.chatProtocol)
-        // AUTO 会按地址解析成 OpenAI，不用用户再手动改一次
-        assertEquals(ChatProtocol.OPENAI, after.chatProtocol.resolve(after.chatBaseUrl))
+        // AUTO 会按地址解析成 Chat Completions，不用用户再手动改一次
+        assertEquals(ChatProtocol.CHAT_COMPLETIONS, after.chatProtocol.resolve(after.chatBaseUrl))
     }
 
     @Test

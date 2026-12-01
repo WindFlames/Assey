@@ -5,7 +5,7 @@
 - 输入：系统文件选择器（PDF / 图片，可多选）、其他 App 分享 PDF、粘贴远程 PDF 链接；重复文件自动跳过
 - 解析：MinerU 精准 API（Markdown + 图片）或免 Token 的轻量 API
 - 翻译：任意 OpenAI Chat Completions 端点（OpenAI / DeepSeek / vLLM / Ollama / Index-Translate）
-- 对话：OpenAI 兼容（自解析 SSE）或 Anthropic（官方 Java SDK），流式输出、会话历史、可配协议
+- 对话：Chat Completions / Responses / Anthropic Messages 三套协议自解析 SSE，流式输出、会话历史、可从端点读取模型列表
 - 输出：解析完就把 `full.md` + `images/` 直接存到系统「下载/Assey/<文档标题>/」，其余中间产物自动剔除
 - 预览：App 内阅读原文与译文，可导出 Markdown / ZIP、系统分享；下载目录里的文件被移走会提示并可补存
 - 全程前台服务，锁屏或切后台不中断；进程被杀后重开 App 可续轮询

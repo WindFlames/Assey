@@ -46,7 +46,7 @@ private val FilledSettings = Settings(
     translatorApiKey = "sk-1234567890abcdef",
     chatBaseUrl = "https://api.deepseek.com/v1",
     chatModel = "deepseek-chat",
-    chatProtocol = ChatProtocol.OPENAI
+    chatProtocol = ChatProtocol.CHAT_COMPLETIONS
 )
 
 private fun filledState(

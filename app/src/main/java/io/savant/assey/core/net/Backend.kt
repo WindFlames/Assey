@@ -10,7 +10,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  *  - MinerU：`Bearer` 只对 `/api/v4/` 加（预签名上传/下载地址带上就会被拒）
  *  - Index-Translate：必须自定义 `User-Agent`，Key 为空时仍要发 `Bearer EMPTY`
  *  - 任意 OpenAI 兼容端点：Bearer 可选（本地 vLLM / Ollama 不校验）
- *  - Anthropic Messages：凭据走 `x-api-key`，由官方 SDK 自己管理，不进这里
+ *  - Anthropic Messages：凭据走 `x-api-key` 且要带 `anthropic-version`，用 [Auth.Token] 表达
  *
  * 把这些差异收敛到 profile 后，上层只关心「往哪个路径发什么 JSON」。
  * 地址在这里一次性归一（补 scheme、补末尾斜杠），接口声明里因此只写相对路径，

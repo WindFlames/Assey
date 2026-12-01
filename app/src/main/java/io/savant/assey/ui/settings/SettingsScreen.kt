@@ -499,9 +499,10 @@ private fun ChatSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Un
         supportingText = {
             Text(
                 when (state.form.chatProtocol) {
+                    ChatProtocol.CHAT_COMPLETIONS -> "会拼上 /chat/completions；填到 /v1 为止即可"
+                    ChatProtocol.RESPONSES -> "会拼上 /responses；同样填到 /v1 为止"
                     ChatProtocol.ANTHROPIC -> "会拼上 /v1/messages（填到 /v1 或根地址都行）"
-                    ChatProtocol.OPENAI -> "会拼上 /chat/completions；填到 /v1 为止即可"
-                    ChatProtocol.AUTO -> "按地址自动识别协议：含 anthropic / claude 走 Messages"
+                    ChatProtocol.AUTO -> "按地址猜协议：含 anthropic / claude 走 Messages，其余走 Chat Completions"
                 }
             )
         },
@@ -514,9 +515,10 @@ private fun ChatSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Un
         optionLabel = { it.label },
         optionDescription = { protocol ->
             when (protocol) {
-                ChatProtocol.AUTO -> "按地址自动识别协议：含 anthropic / claude 走 Messages"
-                ChatProtocol.OPENAI -> "POST /chat/completions"
-                ChatProtocol.ANTHROPIC -> "POST /v1/messages"
+                ChatProtocol.AUTO -> "按地址猜：含 anthropic / claude 走 Messages，其余走 Chat Completions"
+                ChatProtocol.CHAT_COMPLETIONS -> "POST /chat/completions，兼容面最广"
+                ChatProtocol.RESPONSES -> "POST /responses，OpenAI 新版接口"
+                ChatProtocol.ANTHROPIC -> "POST /v1/messages，x-api-key 鉴权"
             }
         },
         onSelect = { onIntent(SettingsIntent.ChatProtocolChanged(it)) },
@@ -528,9 +530,23 @@ private fun ChatSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Un
         options = state.chatModels,
         placeholder = "claude-sonnet-4-5",
         enabled = !state.saving,
-        supporting = "由端点决定，可以和翻译服务的模型不同",
+        supporting = if (state.fetchedChatModels.isEmpty()) {
+            "由端点决定，可以和翻译服务的模型不同；也可以直接从端点读"
+        } else {
+            "已从端点读到 ${state.fetchedChatModels.size} 个模型，点右侧箭头选择"
+        },
         onValueChange = { onIntent(SettingsIntent.ChatModelChanged(it)) }
     )
+    OutlinedButton(
+        onClick = { onIntent(SettingsIntent.FetchChatModels) },
+        enabled = state.canFetchChatModels
+    ) {
+        if (state.fetchingChatModels) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text("读取模型列表")
+    }
     SecretField(
         value = state.form.chatApiKey,
         visible = state.secrets.chatKey,

@@ -218,7 +218,10 @@ data class SettingsUiState(
     /** 有未保存修改时点返回：先问一句，别让改动静默消失。 */
     val discardPrompt: Boolean = false,
     /** 当前停在哪一层；根列表负责概览，子页负责编辑。 */
-    val section: SettingsSection = SettingsSection.ROOT
+    val section: SettingsSection = SettingsSection.ROOT,
+    /** 「读取模型列表」拉回来的候选；空表示没读过，菜单回落到服务商预设。 */
+    val fetchedChatModels: List<String> = emptyList(),
+    val fetchingChatModels: Boolean = false
 ) {
     val isDirty: Boolean get() = form != SettingsForm.from(saved)
 
@@ -236,10 +239,18 @@ data class SettingsUiState(
     /** 对话端点留空时回落到翻译服务，界面要如实说明，别让人以为对话没配。 */
     val chatFollowsTranslator: Boolean get() = form.chatBaseUrl.isBlank()
     val translatorModels: List<String> get() = translatorProvider.models
-    val chatModels: List<String> get() = chatProvider.models
 
-    /** 测试或保存进行中，输入与按钮统一置灰。 */
-    val busy: Boolean get() = probe is SettingsProbe.Running || saving
+    /**
+     * 模型候选：读回来的清单优先，没读过才用服务商预设。
+     *
+     * 预设只是「猜的常用值」，端点实际支持的模型往往更多（自建别名、微调模型），
+     * 读回来的才是权威的。
+     */
+    val chatModels: List<String>
+        get() = fetchedChatModels.ifEmpty { chatProvider.models }
+
+    /** 测试或保存或读列表进行中，输入与按钮统一置灰。 */
+    val busy: Boolean get() = probe is SettingsProbe.Running || saving || fetchingChatModels
 
     val canTestToken: Boolean get() = form.mineruToken.isNotBlank() && !busy
     val canTestTranslator: Boolean get() = form.translatorReady && !busy
@@ -249,6 +260,10 @@ data class SettingsUiState(
         get() = form.chatModel.isNotBlank() &&
             (form.chatBaseUrl.isNotBlank() || form.translatorBaseUrl.isNotBlank()) &&
             !busy
+
+    /** 能不能去端点读模型列表：只要有地址就行，模型名反而是读出来的结果。 */
+    val canFetchChatModels: Boolean
+        get() = (form.chatBaseUrl.isNotBlank() || form.translatorBaseUrl.isNotBlank()) && !busy
 
     val canSave: Boolean get() = isDirty && !saving
 
@@ -359,6 +374,8 @@ sealed interface SettingsIntent {
     data object TestToken : SettingsIntent
     data object TestTranslator : SettingsIntent
     data object TestChat : SettingsIntent
+    /** 去端点读模型清单，灌进模型候选菜单。 */
+    data object FetchChatModels : SettingsIntent
     data object DismissProbe : SettingsIntent
 
     data object Save : SettingsIntent
