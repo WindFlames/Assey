@@ -70,7 +70,7 @@ Assey 是一个个人自用的单文档工具：**PDF → Markdown → 中文**�
 | 后端接口 + 工厂 | 后端专有参数（`batch_id`、`chat_template_kwargs`）不进入领域模型和 UI |
 | 翻译引擎与 HTTP 解耦 | 保护/分块/校验可用纯 JVM 单测覆盖，不依赖 Android |
 | Markdown 交给 huarangmeng 引擎 | CommonMark 0.31.2 全量 + GFM + 代码高亮 + LaTeX + 流式增量，自研那套只能覆盖论文常见结构；`MarkdownDocument` / `MarkdownBubble` 两个出口分别管整页与气泡 |
-| Markdown 图片交给 Coil | 引擎自带的默认实现把 Markdown 里的原始路径直接丢给 `AsyncImage`，而 MinerU 产出的是 `images/0.jpg` 这种相对路径，Coil 只会去进程工作目录找，于是全挂；`MarkdownComponents.image` 插槽里先按 md 所在目录解析成绝对文件，再交给 Coil，网络图/`data:` 原样通过 |
+| Markdown 图片交给 Coil | 引擎自带的默认实现把 Markdown 里的原始路径直接丢给 `AsyncImage`，而 MinerU 产出的是 `images/0.jpg` 这种相对路径，Coil 只会去进程工作目录找，于是全挂。1.8 起引擎取消了 `MarkdownComponents.image` 插槽，改用渲染能力注册表：注册一个 `MarkdownDirectivePlugin`，把 `MarkdownRenderKeys.Image` 换成自己的实现——先按 md 所在目录解析成绝对文件再交给 Coil，网络图/`data:` 原样通过 |
 | 原文/译文用胶囊开关 | 二选一的场景不需要 `TabRow` 的整行宽度和下划线；`PillSwitch` 把可选的 `PillSwitchOption(label, icon)`（图标可选）摆在一颗药丸里，越界索引自动收口，段数不限 |
 
 ### UI 状态约定（UiState）
@@ -310,22 +310,28 @@ chunks.joinToString("") { it.text + it.joiner } == source
 
 `ChatApi` 是协议中间层，上层只看到「送一轮上下文，收文本增量」：
 
-| 协议 | 路径 | 鉴权 | 增量 |
+| 协议 | 实现 | 地址 | 增量来源 |
 |---|---|---|---|
-| OpenAI 兼容 | `/chat/completions` | `Authorization: Bearer` | `choices[].delta.content` |
-| Anthropic Messages | `/v1/messages` | `x-api-key` + `anthropic-version` | `content_block_delta.delta.text` |
+| OpenAI 兼容 | 自己解析 SSE（`okhttp-sse`） | 相对路径 `chat/completions` | `choices[].delta.content` |
+| Anthropic Messages | **官方 SDK**（`com.anthropic:anthropic-java`） | SDK 自己处理 `/v1/messages` 与 `x-api-key`、`anthropic-version` | `content_block_delta` 事件 |
 
 - 协议由设置里的 `ChatProtocol` 决定，`AUTO` 时按地址猜（含 `anthropic` / `claude` 走 Anthropic）。
   选了 Anthropic 预设时协议会被一起切到 `ANTHROPIC`，换回 OpenAI 兼容的服务商时又回到 `AUTO`，
   免得「端点换了、协议还留在 Messages」。
 - 「测试对话服务」真发一条极短消息（不带 System Prompt，测的是端点而不是人格设定）。
   不能拿翻译服务的测试代替：协议与鉴权头不同，模型也可能不同，翻译能通不代表对话能通。
-- Anthropic 的路径会自动补 `/v1`；`system` 放顶层，`max_tokens` 必填（默认 4096），
-  流结束是 `message_stop` 而不是 `[DONE]`。
+- Anthropic 交给 SDK 的理由：流式事件有类型（`content_block_delta` / `message_stop`）、
+  错误有分类（`Authentication` / `RateLimit` / `Api`），比手写 JSON 抠 `type` 字段稳；
+  `system` 放顶层、`max_tokens` 必填这些细节也由 `MessageCreateParams` 兜住。
+  我们对它只做两件事：把回调式异步流用 `Channel` 桥成挂起式；把用户填的
+  `.../v1/messages` 归一成 SDK 认的 baseUrl。
+  中转站忽略 `stream:true` 直接回整段 JSON 时，SDK 会按事件流解析失败，此时退回一次
+  非流式 `messages().create()`（只要还没往外吐过字）。
 - `ChatTurns.kt` 统一裁剪上下文：丢掉错误/空占位、合并连续同角色、丢掉开头的 assistant
   （Anthropic 要求首条是 user）。
-- 事件流交给 `okhttp-sse` 解析（多行 `data:` 合并、注释/心跳、`retry` 都由它处理）；
-  `ApiClient.sse()` 把回调式 `EventSourceListener` 包成挂起式 `SseSession`，
+- OpenAI 兼容侧仍自己解析事件流：各家（DeepSeek / vLLM / 中转站）的 chunk 字段并不完全一致，
+  适配 SDK 反而更脆。事件流交给 `okhttp-sse`（多行 `data:` 合并、注释/心跳、`retry` 都由它处理）；
+  `Api.sse()` 把回调式 `EventSourceListener` 包成挂起式 `SseSession`，
   取消时 `call.cancel()` + 关闭 Channel，不会留下悬挂的 socket。
 - 中转站忽略 `stream:true` 返回整段 JSON 时，`SseFrame.Plain` 把响应体原样交给上层走非流式解析。
 - `Auth.Token(name)` 把凭据放进任意 header，`Authorization` 不再是唯一选择。
@@ -355,6 +361,24 @@ chunks.joinToString("") { it.text + it.joiner } == source
 
 ## 9. 安全与工程细节
 
+- **网络层只有两处**：`core/net/Api`（Retrofit）负责一切请求；`core/net/Sse`（okhttp-sse）
+  负责 OpenAI 兼容侧的流式事件。Retrofit 的用法是「baseUrl + 相对路径」：
+  每个 `BackendProfile` 给出归一化好的 baseUrl（补 scheme、补末尾斜杠），接口方法里只写
+  `chat/completions`、`api/v4/...` 这样的相对路径；用户把整条接口地址填进设置时，先用
+  `BackendProfile.stripEndpoint` 摘掉尾巴。只有**预签名地址**（上传/下载）用 `@Url` 传完整 URL，
+  因为它本来就跟 baseUrl 无关。鉴权与超时按 `BackendProfile` 派生 OkHttpClient
+  （`ProfileInterceptor` 在请求时现取 Token），所以接口本身不带任何 header 参数。
+  非 2xx、反序列化失败、`IOException` 统一在 `Api.call()` 里翻成 `AppError`，
+  协程取消仍然是取消（不误报网络错误）。上传（`@PUT` + 自定义 RequestBody）与下载
+  （`@Streaming` + `ResponseBody`）也走 Retrofit，进度从字节流里数出来。
+- **设置存 DataStore**：`data/store/DataStores.kt` 里声明两个 Preferences DataStore
+  （设置、更新提示标记），并挂了 `SharedPreferencesMigration`，老版本的
+  `SharedPreferences` 数据在第一次读时自动搬过来、搬完删旧文件。
+  `SettingsStore` 对外仍是同步 `snapshot()`（前台服务、解析器、翻译器都在任意线程读它），
+  内部用 `MutableStateFlow` 做内存副本，DataStore 的 Flow 负责刷新，写盘异步进行；
+  冷启动会同步读一次，避免首屏短暂显示「未配置」。
+- **MinerU 只有一个站点**：`https://mineru.net/` 写死在 `MineruApi` 里，不做成可配置项；
+  它的预签名上传/下载地址仍然单独走。
 - Token / API Key 用 Tink 加密后落盘：AES-256-GCM 数据密钥（keyset）经 Android Keystore
   里的 Master Key 加密，密文带字段 AAD，界面脱敏。
 - Token 输入在保存时只去首尾空白（`SettingsForm.toSettings()`），不猜测前缀；界面只露出首尾几位。

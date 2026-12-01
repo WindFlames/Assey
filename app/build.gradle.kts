@@ -117,11 +117,19 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.converter.kotlinx.serialization)
     implementation(libs.hilt.android)
+    implementation(libs.retrofit)
+    // Anthropic 对话只接官方 SDK：流式事件模型、错误分类、SSE 解析都不再自己维护
+    implementation(libs.anthropic.java)
+    // SDK 的 Jackson Kotlin 模块要反射读类元数据，版本必须跟编译器对齐，
+    // 否则 Gradle 会挑 SDK 声明的 1.9.x，读 2.x 的元数据可能失败
+    implementation(kotlin("reflect"))
     ksp(libs.hilt.compiler)
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)

@@ -5,7 +5,7 @@
 - 输入：系统文件选择器（PDF / 图片，可多选）、其他 App 分享 PDF、粘贴远程 PDF 链接；重复文件自动跳过
 - 解析：MinerU 精准 API（Markdown + 图片）或免 Token 的轻量 API
 - 翻译：任意 OpenAI Chat Completions 端点（OpenAI / DeepSeek / vLLM / Ollama / Index-Translate）
-- 对话：OpenAI 兼容或 Anthropic Messages，流式输出、会话历史、可配协议
+- 对话：OpenAI 兼容（自解析 SSE）或 Anthropic（官方 Java SDK），流式输出、会话历史、可配协议
 - 输出：解析完就把 `full.md` + `images/` 直接存到系统「下载/Assey/<文档标题>/」，其余中间产物自动剔除
 - 预览：App 内阅读原文与译文，可导出 Markdown / ZIP、系统分享；下载目录里的文件被移走会提示并可补存
 - 全程前台服务，锁屏或切后台不中断；进程被杀后重开 App 可续轮询
@@ -79,7 +79,7 @@ sdk.dir=D\:\\Softwares\\AndroidSDK
 app/src/main/java/io/savant/assey/
 ├── MainActivity.kt              Compose 入口 + 分享/打开 Intent（@AndroidEntryPoint）
 ├── AsseyApp.kt                  Application，@HiltAndroidApp 依赖图入口
-├── di/AppModule.kt              Hilt 单例：ApiClient / Store / 工厂 / 下载器
+├── di/AppModule.kt              Hilt 单例：Api / Store / 工厂 / 下载器
 ├── core/                        错误模型、HTTP、中文提示
 ├── domain/                      领域模型与后端接口（无 Android/后端专有概念）
 ├── data/
@@ -88,7 +88,7 @@ app/src/main/java/io/savant/assey/
 │   ├── files/FileIntake.kt      content:// 流式复制、大小检查、文件名清洗
 │   ├── parser/                  MinerU 精准 / 轻量实现与工厂
 │   ├── translate/               通用 OpenAI 兼容实现（Index-Translate 变体）与工厂
-│   ├── store/                   Settings / Task 持久化、Tink 加密、任务目录布局
+│   ├── store/                   Settings（DataStore）/ Task 持久化、Tink 加密、任务目录布局
 │   ├── zip/                     解压（防 Zip Slip）与打包
 │   └── export/                  MediaStore 导出、公共下载区发布与 FileProvider 分享
 ├── md/                          占位符保护、分块、翻译引擎、预览解析

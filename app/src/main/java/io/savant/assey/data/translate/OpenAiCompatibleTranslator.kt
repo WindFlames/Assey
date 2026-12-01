@@ -1,13 +1,13 @@
 package io.savant.assey.data.translate
 
-import io.savant.assey.core.net.ApiClient
+import io.savant.assey.core.net.Api
 
 /**
  * 任意 OpenAI 兼容端点（OpenAI / DeepSeek / 本地 vLLM / Ollama ...）。
  * 只依赖 Base URL + 模型名 + Key，无需改 UI。
  */
 class OpenAiCompatibleTranslator(
-    api: ApiClient,
+    api: Api,
     baseUrl: String,
     model: String,
     apiKey: String

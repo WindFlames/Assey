@@ -23,11 +23,14 @@ import com.hrm.latex.renderer.model.LatexConfig
 import com.hrm.latex.renderer.model.LatexTheme
 import com.hrm.markdown.parser.MarkdownParserConfig
 import com.hrm.markdown.renderer.Markdown
-import com.hrm.markdown.renderer.MarkdownComponents
 import com.hrm.markdown.renderer.MarkdownDefaults
 import com.hrm.markdown.renderer.MarkdownImageData
+import com.hrm.markdown.renderer.MarkdownImageRenderer
+import com.hrm.markdown.runtime.MarkdownDirectivePlugin
 import com.hrm.markdown.renderer.MarkdownLayout
+import com.hrm.markdown.renderer.MarkdownRenderKeys
 import com.hrm.markdown.renderer.MarkdownTypography
+import com.hrm.markdown.runtime.MarkdownPluginRegistrar
 import java.io.File
 import java.net.URLDecoder
 
@@ -44,6 +47,10 @@ import java.net.URLDecoder
  * 直接丢给 AsyncImage）。MinerU 产出的是 `images/0.jpg` 这种**相对路径**，
  * 相对的是 full.md 所在目录，Coil 拿到相对路径只会去找进程工作目录，于是
  * 一律加载失败。这里在交给 Coil 之前先按 [assetsDir] 解析成绝对文件。
+ *
+ * 1.8 起引擎取消了 `MarkdownComponents.image` 插槽，改成「渲染能力注册表」：
+ * 注册一个 [MarkdownDirectivePlugin]，在 `registerReplacements` 里把
+ * [MarkdownRenderKeys.Image] 换成自己的实现。
  *
  * 配色直接映射 Material3 色板，深浅色跟随 App 主题，不再单独维护一套颜色。
  */
@@ -85,6 +92,8 @@ private fun MarkdownContent(
     streaming: Boolean,
     modifier: Modifier
 ) {
+    // 插件实例必须稳定：每帧新建会让引擎重建解析会话，流式输出直接卡死
+    val plugins = remember(assetsDir) { listOf(MarkdownImagePlugin(assetsDir)) }
     Markdown(
         markdown = markdown,
         modifier = modifier,
@@ -102,10 +111,26 @@ private fun MarkdownContent(
             accessibilityEnabled = true,
             onHyperlinkClick = { url -> /* host navigation */ },
         ),
-        components = MarkdownComponents(
-            image = { data, imageModifier -> MarkdownImage(data, imageModifier, assetsDir) }
-        )
+        directivePlugins = plugins
     )
+}
+
+/**
+ * 把「图片怎么加载」注册进引擎。
+ *
+ * 引擎只在这一处调用我们的渲染器：传入图片信息与它量好的 [Modifier]，
+ * 我们负责把 URL 解析成 Coil 能吃的模型并画出来。
+ */
+private class MarkdownImagePlugin(private val assetsDir: File?) : MarkdownDirectivePlugin {
+
+    override val id: String = "assey.image"
+
+    override fun registerReplacements(registrar: MarkdownPluginRegistrar) {
+        val renderer: MarkdownImageRenderer = { data, modifier ->
+            MarkdownImage(data, modifier, assetsDir)
+        }
+        registrar.replace(MarkdownRenderKeys.Image, renderer)
+    }
 }
 
 /**

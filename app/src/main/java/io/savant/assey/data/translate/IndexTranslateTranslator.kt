@@ -1,6 +1,6 @@
 package io.savant.assey.data.translate
 
-import io.savant.assey.core.net.ApiClient
+import io.savant.assey.core.net.Api
 import io.savant.assey.core.net.AppJson
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -12,7 +12,7 @@ import kotlinx.serialization.json.encodeToJsonElement
  * 专有参数 chat_template_kwargs 只存在于本类，不会泄漏到领域层。
  */
 class IndexTranslateTranslator(
-    api: ApiClient,
+    api: Api,
     baseUrl: String,
     model: String,
     apiKey: String

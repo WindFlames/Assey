@@ -69,7 +69,7 @@ class SseSessionTest {
         ).use { server ->
             val scope = this
             withTimeout(4_000) {
-                ApiClient(Http()).sse(profile(server.port), PATH, BODY) { session ->
+                Api(Http()).sse(profile(server.port), PATH, BODY) { session ->
                     scope.launch {
                         delay(150)
                         session.cancel()
@@ -83,7 +83,7 @@ class SseSessionTest {
 
     private suspend fun collect(port: Int): List<SseFrame> {
         val frames = mutableListOf<SseFrame>()
-        ApiClient(Http()).sse(profile(port), PATH, BODY) { session ->
+        Api(Http()).sse(profile(port), PATH, BODY) { session ->
             while (true) {
                 frames += session.next() ?: break
             }

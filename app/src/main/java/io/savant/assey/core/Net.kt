@@ -7,12 +7,11 @@ import java.util.concurrent.TimeUnit
 /**
  * 共享的 OkHttp 客户端。
  *
- * 所有请求都经 `core/net/ApiClient` 发出（MinerU、翻译、对话各有一个
+ * 所有请求都经 `core/net/Api`（Retrofit）发出（MinerU、翻译、对话各有一个
  * `BackendProfile` 描述鉴权与超时），共用这里的连接池。
  * 这里只负责连接参数与「IOException → 领域错误」的归一化。
  */
 class Http {
-
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)

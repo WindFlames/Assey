@@ -1,7 +1,7 @@
 package io.savant.assey.data.chat
 
 import io.savant.assey.core.AppError
-import io.savant.assey.core.net.ApiClient
+import io.savant.assey.core.net.Api
 import io.savant.assey.core.net.Auth
 import io.savant.assey.core.net.BackendProfile
 import io.savant.assey.core.net.SseFrame
@@ -21,13 +21,13 @@ import kotlinx.serialization.json.putJsonArray
 /**
  * OpenAI Chat Completions 协议（`POST /chat/completions`，SSE `choices[].delta.content`）。
  *
- * 请求构造、鉴权、取消、错误映射都在 [ApiClient]；
+ * 请求构造、鉴权、取消、错误映射都在 [Api]；
  * 这里只管「把对话压成 messages 数组」和「从事件流里抠出文本增量」。
  *
  * 事件流用 okhttp-sse 解析（见 [io.savant.assey.core.net.SseSession]），不引厂商 SDK：
  * 各家（DeepSeek / vLLM / 中转站）的 chunk 字段不完全一致，自己解析 JSON 比适配 SDK 模型更稳。
  */
-internal class OpenAiChatBackend(private val api: ApiClient) : ChatBackend {
+internal class OpenAiChatBackend(private val api: Api) : ChatBackend {
 
     override val id: String = "openai"
 
@@ -35,12 +35,13 @@ internal class OpenAiChatBackend(private val api: ApiClient) : ChatBackend {
         val profile = BackendProfile(
             id = "chat",
             displayName = "对话服务",
-            baseUrl = req.baseUrl,
+            // 用户可能把整条 `/chat/completions` 填进设置，摘掉后才是 baseUrl
+            baseUrl = BackendProfile.stripEndpoint(req.baseUrl, CHAT_PATH),
             auth = Auth.Bearer({ req.apiKey }),
             // 流式输出可能长时间没有新数据，读超时必须关掉
             timeouts = Timeouts(readSeconds = 0)
         )
-        return api.sse(profile, PATH, buildBody(req)) { session ->
+        return api.sse(profile, CHAT_PATH, buildBody(req)) { session ->
             val answer = StringBuilder()
             var plain: String? = null
 
@@ -111,7 +112,7 @@ internal class OpenAiChatBackend(private val api: ApiClient) : ChatBackend {
     }
 
     private companion object {
-        const val PATH = "chat/completions"
+        const val CHAT_PATH = "chat/completions"
         const val DONE = "[DONE]"
     }
 }

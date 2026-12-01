@@ -7,7 +7,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import io.savant.assey.core.Http
-import io.savant.assey.core.net.ApiClient
+import io.savant.assey.core.net.Api
 import io.savant.assey.data.chat.ChatApi
 import io.savant.assey.data.chat.ChatStore
 import io.savant.assey.data.download.BuiltInDownloader
@@ -45,10 +45,13 @@ object AppModule {
     @Singleton
     fun http(): Http = Http()
 
-    /** 所有后端的统一出口：请求构造、鉴权、超时、进度、错误映射都在这层。 */
+    /**
+     * 所有后端的统一出口：Retrofit 负责请求构造与 JSON，鉴权/超时按 profile 派生，
+     * 错误映射与进度回调也收在这一层。
+     */
     @Provides
     @Singleton
-    fun apiClient(http: Http): ApiClient = ApiClient(http)
+    fun api(http: Http): Api = Api(http)
 
     @Provides
     @Singleton
@@ -91,7 +94,7 @@ object AppModule {
     /** MinerU 的全部网络调用都走这一个 profile，Token 由共享拦截器按请求动态注入。 */
     @Provides
     @Singleton
-    fun mineruApi(api: ApiClient, settings: SettingsStore): MineruApi = MineruApi(
+    fun mineruApi(api: Api, settings: SettingsStore): MineruApi = MineruApi(
         api = api,
         tokenProvider = { settings.snapshot().mineruToken }
     )
@@ -132,7 +135,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun translatorFactory(api: ApiClient, settings: SettingsStore): TranslatorFactory =
+    fun translatorFactory(api: Api, settings: SettingsStore): TranslatorFactory =
         TranslatorFactory(api) { settings.snapshot() }
 
     /**
@@ -141,7 +144,7 @@ object AppModule {
      */
     @Provides
     @Singleton
-    fun chatApi(api: ApiClient): ChatApi = ChatApi(api)
+    fun chatApi(api: Api): ChatApi = ChatApi(api)
 
     @Provides
     @Singleton
