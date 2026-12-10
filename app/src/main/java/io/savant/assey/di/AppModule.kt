@@ -21,6 +21,7 @@ import io.savant.assey.data.model.TaskModel
 import io.savant.assey.data.parser.MineruApi
 import io.savant.assey.data.parser.MineruTokenChecker
 import io.savant.assey.data.parser.ParserFactory
+import io.savant.assey.data.store.ProviderProfileStore
 import io.savant.assey.data.store.SecureStore
 import io.savant.assey.data.store.SettingsStore
 import io.savant.assey.data.store.TaskDirs
@@ -65,6 +66,14 @@ object AppModule {
         @ApplicationContext context: Context,
         secure: SecureStore
     ): SettingsStore = SettingsStore(context, secure)
+
+    /** 服务商配置方案（多套端点/Key/模型一键切换），与设置主存储分开落盘。 */
+    @Provides
+    @Singleton
+    fun profileStore(
+        @ApplicationContext context: Context,
+        secure: SecureStore
+    ): ProviderProfileStore = ProviderProfileStore(context, secure)
 
     /** 持久化只认 JSON 读写；任务列表与状态在 TaskModel 里。 */
     @Provides

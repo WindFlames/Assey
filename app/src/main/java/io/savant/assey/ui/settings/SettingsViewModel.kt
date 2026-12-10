@@ -10,12 +10,14 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.savant.assey.core.userMessage
 import io.savant.assey.data.chat.ChatApi
 import io.savant.assey.data.parser.MineruTokenChecker
+import io.savant.assey.data.store.ProviderProfileStore
 import io.savant.assey.data.store.SettingsStore
 import io.savant.assey.data.translate.TranslatorFactory
 import io.savant.assey.domain.AppLanguage
 import io.savant.assey.domain.ChatMessage
 import io.savant.assey.domain.ChatRequest
 import io.savant.assey.domain.ChatRole
+import io.savant.assey.domain.ProfileKind
 import io.savant.assey.domain.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +47,7 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val store: SettingsStore,
+    private val profiles: ProviderProfileStore,
     private val tokenChecker: MineruTokenChecker,
     private val translatorFactory: TranslatorFactory,
     private val chatApi: ChatApi
@@ -76,6 +79,17 @@ class SettingsViewModel @Inject constructor(
                         form = if (untouched) SettingsForm.from(latest) else current.form
                     )
                 }
+            }
+        }
+        // 两份方案清单跟着存储走；方案在别处删掉时界面同步收起来
+        viewModelScope.launch {
+            profiles.translator.collect { list ->
+                _state.update { it.copy(translatorProfiles = list) }
+            }
+        }
+        viewModelScope.launch {
+            profiles.chat.collect { list ->
+                _state.update { it.copy(chatProfiles = list) }
             }
         }
     }
@@ -143,6 +157,10 @@ class SettingsViewModel @Inject constructor(
                     }
                 )
             }
+
+            is SettingsIntent.SaveProfile -> saveProfile(intent.kind, intent.name)
+            is SettingsIntent.ApplyProfile -> applyProfile(intent.kind, intent.id)
+            is SettingsIntent.DeleteProfile -> deleteProfile(intent.kind, intent.id)
 
             SettingsIntent.TestToken -> testToken()
             SettingsIntent.TestTranslator -> testTranslator()
@@ -386,13 +404,104 @@ class SettingsViewModel @Inject constructor(
             current.copy(
                 form = block(current.form),
                 probe = if (current.probe.target == target) SettingsProbe.Idle else current.probe,
-                fetchedChatModels = if (resetModels) emptyList() else current.fetchedChatModels
+                fetchedChatModels = if (resetModels) emptyList() else current.fetchedChatModels,
+                // 手动改端点后不再对应任何方案，撤销「当前方案」标记，下拉回到占位文案
+                translatorProfileId = if (target == ProbeTarget.TRANSLATOR) {
+                    null
+                } else {
+                    current.translatorProfileId
+                },
+                chatProfileId = if (target == ProbeTarget.CHAT) null else current.chatProfileId
             )
         }
     }
 
     private inline fun editForm(block: (SettingsForm) -> SettingsForm) {
         _state.update { it.copy(form = block(it.form)) }
+    }
+
+    /** 把当前草稿里的端点配置（含 Key，落库前加密）存成命名方案，并标为「当前方案」。 */
+    private fun saveProfile(kind: ProfileKind, name: String) {
+        val form = _state.value.form
+        val id = when (kind) {
+            ProfileKind.TRANSLATOR -> profiles.save(
+                kind, name, form.translatorBaseUrl, form.translatorModel, form.translatorApiKey
+            )
+            // 对话存「生效值」：端点与 Key 留空时回落到翻译服务，方案必须自包含，
+            // 否则翻译那边一换，这套方案就指向了别人的端点
+            ProfileKind.CHAT -> profiles.save(
+                kind, name,
+                form.chatBaseUrl.trim().ifBlank { form.translatorBaseUrl.trim() },
+                form.chatModel,
+                form.chatApiKey.trim().ifBlank { form.translatorApiKey.trim() },
+                form.chatProtocol
+            )
+        }
+        _state.update {
+            if (kind == ProfileKind.TRANSLATOR) it.copy(translatorProfileId = id)
+            else it.copy(chatProfileId = id)
+        }
+        val savedName = profiles.profile(kind, id)?.name.orEmpty()
+        emit(SettingsEffect.Message("已保存方案「$savedName」，应用后记得保存设置"))
+    }
+
+    /** 应用方案：端点/模型/Key（对话还有协议）整体写回草稿，等用户按「保存设置」落盘。 */
+    private fun applyProfile(kind: ProfileKind, id: String) {
+        val profile = profiles.profile(kind, id) ?: return
+        val apiKey = profiles.revealKey(kind, id)
+        when (kind) {
+            ProfileKind.TRANSLATOR -> _state.update { current ->
+                current.copy(
+                    form = current.form.copy(
+                        translatorBaseUrl = profile.baseUrl,
+                        translatorModel = profile.model,
+                        translatorApiKey = apiKey
+                    ),
+                    probe = if (current.probe.target == ProbeTarget.TRANSLATOR) {
+                        SettingsProbe.Idle
+                    } else {
+                        current.probe
+                    },
+                    translatorProfileId = id
+                )
+            }
+
+            ProfileKind.CHAT -> _state.update { current ->
+                current.copy(
+                    form = current.form.copy(
+                        chatBaseUrl = profile.baseUrl,
+                        chatModel = profile.model,
+                        chatApiKey = apiKey,
+                        chatProtocol = profile.protocol ?: current.form.chatProtocol
+                    ),
+                    probe = if (current.probe.target == ProbeTarget.CHAT) {
+                        SettingsProbe.Idle
+                    } else {
+                        current.probe
+                    },
+                    fetchedChatModels = emptyList(),
+                    chatProfileId = id
+                )
+            }
+        }
+        emit(SettingsEffect.Message("已应用方案「${profile.name}」，记得保存设置"))
+    }
+
+    private fun deleteProfile(kind: ProfileKind, id: String) {
+        val name = profiles.profile(kind, id)?.name.orEmpty()
+        profiles.delete(kind, id)
+        _state.update {
+            when {
+                kind == ProfileKind.TRANSLATOR && it.translatorProfileId == id ->
+                    it.copy(translatorProfileId = null)
+
+                kind == ProfileKind.CHAT && it.chatProfileId == id ->
+                    it.copy(chatProfileId = null)
+
+                else -> it
+            }
+        }
+        emit(SettingsEffect.Message("已删除方案「$name」"))
     }
 
     private fun emit(effect: SettingsEffect) {

@@ -39,8 +39,15 @@ val Context.updateDataStore: DataStore<Preferences> by preferencesDataStore(
     }
 )
 
+/** 服务商配置方案的存储，由 `data/store/ProviderProfileStore` 独占读写。 */
+val Context.profilesDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = PROFILES_FILE,
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
+
 private const val SETTINGS_FILE = "settings"
 private const val UPDATE_FILE = "update"
+private const val PROFILES_FILE = "profiles"
 
 /** 老版本 SharedPreferences 的文件名，迁移完即删。 */
 private const val LEGACY_SETTINGS_PREFS = "assay_settings"

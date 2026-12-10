@@ -33,7 +33,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +57,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,8 +79,11 @@ import io.savant.assey.domain.DownloadMode
 import io.savant.assey.domain.MineruModel
 import io.savant.assey.domain.ModelProvider
 import io.savant.assey.domain.ParserKind
+import io.savant.assey.domain.ProfileKind
+import io.savant.assey.domain.ProviderProfile
 import io.savant.assey.domain.ThemeMode
 import io.savant.assey.R
+import io.savant.assey.ui.components.MenuFieldRow
 import io.savant.assey.ui.components.ModelMenuField
 import io.savant.assey.ui.components.OptionMenuField
 
@@ -176,8 +186,11 @@ fun SettingsScreen(
                 ProbeCard(probe) { onIntent(SettingsIntent.DismissProbe) }
             }
 
-            // 有未保存的修改才出现保存栏；常态下不放一颗灰「已保存」按钮占位
-            if (state.isDirty) SaveBar(state, onIntent)
+            // 保存栏跟着修改所在的位置走：根列表只管外观（主题/语言），
+            // 子页改出来的脏标记带回根列表展示，看起来就像「保存按钮遗留在外面」
+            if (state.isDirty && (!state.atRoot || state.appearanceDirty)) {
+                SaveBar(state, onIntent)
+            }
 
             Text(
                 stringResource(R.string.settings_keystore_note),
@@ -513,6 +526,19 @@ private fun TranslatorSection(state: SettingsUiState, onIntent: (SettingsIntent)
     val testing = state.probe.isRunningFor(ProbeTarget.TRANSLATOR)
     SectionHint(stringResource(R.string.translator_hint))
 
+    ProfileCard(
+        profiles = state.translatorProfiles,
+        appliedName = state.translatorProfileName,
+        defaultName = state.translatorProvider.label,
+        onApply = { onIntent(SettingsIntent.ApplyProfile(ProfileKind.TRANSLATOR, it)) },
+        onSave = { onIntent(SettingsIntent.SaveProfile(ProfileKind.TRANSLATOR, it)) },
+        onDelete = {
+            state.translatorProfileId?.let { id ->
+                onIntent(SettingsIntent.DeleteProfile(ProfileKind.TRANSLATOR, id))
+            }
+        }
+    )
+
     SettingsGroup {
         Column(
             Modifier.padding(vertical = 4.dp),
@@ -588,6 +614,19 @@ private fun TranslatorSection(state: SettingsUiState, onIntent: (SettingsIntent)
 private fun ChatSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) {
     val testing = state.probe.isRunningFor(ProbeTarget.CHAT)
     SectionHint(stringResource(R.string.chat_section_hint))
+
+    ProfileCard(
+        profiles = state.chatProfiles,
+        appliedName = state.chatProfileName,
+        defaultName = state.chatProvider.label,
+        onApply = { onIntent(SettingsIntent.ApplyProfile(ProfileKind.CHAT, it)) },
+        onSave = { onIntent(SettingsIntent.SaveProfile(ProfileKind.CHAT, it)) },
+        onDelete = {
+            state.chatProfileId?.let { id ->
+                onIntent(SettingsIntent.DeleteProfile(ProfileKind.CHAT, id))
+            }
+        }
+    )
 
     SettingsGroup {
         Column(
@@ -736,6 +775,152 @@ private fun SectionHint(text: String) {
         lineHeight = 18.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+}
+
+/**
+ * 配置方案卡：把当前端点配置存成命名方案，或从清单里一键应用一套。
+ *
+ * 应用方案是「往草稿里填值」而不是直接落盘——和其他字段一样走「保存设置」确认，
+ * 应用错了可以放弃修改；删除弹确认框，正在使用的端点不受影响。
+ * 对话框与菜单开合都是瞬时视图状态，留在组合函数里。
+ */
+@Composable
+private fun ProfileCard(
+    profiles: List<ProviderProfile>,
+    appliedName: String?,
+    defaultName: String,
+    onApply: (String) -> Unit,
+    onSave: (String) -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+    var nameDraft by remember { mutableStateOf("") }
+    var confirmingDelete by remember { mutableStateOf(false) }
+
+    SettingsGroup {
+        Column(Modifier.padding(vertical = 4.dp)) {
+            if (profiles.isEmpty()) {
+                Text(
+                    stringResource(R.string.profiles_none),
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            } else {
+                ExposedDropdownMenuBox(
+                    expanded = menuOpen,
+                    onExpandedChange = { menuOpen = it },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    MenuFieldRow(
+                        label = stringResource(R.string.field_profile),
+                        value = appliedName.orEmpty(),
+                        expanded = menuOpen,
+                        placeholder = stringResource(R.string.profiles_pick_placeholder),
+                        flat = true,
+                        modifier = Modifier.menuAnchor(
+                            ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                            true
+                        )
+                    )
+                    ExposedDropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false }
+                    ) {
+                        profiles.forEach { profile ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(profile.name, fontSize = 14.sp)
+                                        Text(
+                                            profile.model.ifBlank { profile.baseUrl },
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onApply(profile.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                TextButton(onClick = {
+                    nameDraft = defaultName
+                    naming = true
+                }) { Text(stringResource(R.string.profiles_save)) }
+                Spacer(Modifier.width(8.dp))
+                TextButton(
+                    onClick = { confirmingDelete = true },
+                    enabled = appliedName != null
+                ) { Text(stringResource(R.string.profiles_delete)) }
+            }
+        }
+    }
+
+    if (naming) {
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text(stringResource(R.string.profiles_name_title)) },
+            text = {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSave(nameDraft.trim())
+                        naming = false
+                    },
+                    enabled = nameDraft.isNotBlank()
+                ) { Text(stringResource(R.string.action_ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { naming = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (confirmingDelete && appliedName != null) {
+        AlertDialog(
+            onDismissRequest = { confirmingDelete = false },
+            title = { Text(stringResource(R.string.profiles_delete_title)) },
+            text = { Text(stringResource(R.string.profiles_delete_message, appliedName)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDelete()
+                        confirmingDelete = false
+                    }
+                ) {
+                    Text(
+                        stringResource(R.string.action_discard),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingDelete = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
 }
 
 // ---------------- 通用块 ----------------

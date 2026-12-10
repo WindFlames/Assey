@@ -6,6 +6,8 @@ import io.savant.assey.domain.DownloadMode
 import io.savant.assey.domain.MineruModel
 import io.savant.assey.domain.ModelProvider
 import io.savant.assey.domain.ParserKind
+import io.savant.assey.domain.ProfileKind
+import io.savant.assey.domain.ProviderProfile
 import io.savant.assey.domain.Settings
 import io.savant.assey.domain.ThemeMode
 
@@ -229,9 +231,22 @@ data class SettingsUiState(
     val section: SettingsSection = SettingsSection.ROOT,
     /** 「读取模型列表」拉回来的候选；空表示没读过，菜单回落到服务商预设。 */
     val fetchedChatModels: List<String> = emptyList(),
-    val fetchingChatModels: Boolean = false
+    val fetchingChatModels: Boolean = false,
+    /** 翻译/对话各自的配置方案清单与当前应用的方案 id（手动改端点后置空）。 */
+    val translatorProfiles: List<ProviderProfile> = emptyList(),
+    val chatProfiles: List<ProviderProfile> = emptyList(),
+    val translatorProfileId: String? = null,
+    val chatProfileId: String? = null
 ) {
     val isDirty: Boolean get() = form != SettingsForm.from(saved)
+
+    /**
+     * 外观（主题/语言）是否有未保存修改。根列表的保存栏只为它出现——
+     * 外观是唯一在根列表上改的东西；子页改出来的脏标记带回根列表展示，
+     * 看起来就像「保存按钮遗留在外面」。
+     */
+    val appearanceDirty: Boolean
+        get() = form.themeMode != saved.themeMode || form.appLanguage != saved.appLanguage
 
     val atRoot: Boolean get() = section.isRoot
 
@@ -247,6 +262,12 @@ data class SettingsUiState(
     /** 对话端点留空时回落到翻译服务，界面要如实说明，别让人以为对话没配。 */
     val chatFollowsTranslator: Boolean get() = form.chatBaseUrl.isBlank()
     val translatorModels: List<String> get() = translatorProvider.models
+
+    /** 当前应用的方案名；没应用或手动改过端点后为 null，下拉里显示占位文案。 */
+    val translatorProfileName: String?
+        get() = translatorProfiles.firstOrNull { it.id == translatorProfileId }?.name
+    val chatProfileName: String?
+        get() = chatProfiles.firstOrNull { it.id == chatProfileId }?.name
 
     /**
      * 模型候选：读回来的清单优先，没读过才用服务商预设。
@@ -380,6 +401,12 @@ sealed interface SettingsIntent {
     data class ChatPromptChanged(val value: String) : SettingsIntent
 
     data class ToggleSecret(val field: SecretField) : SettingsIntent
+
+    /** 把当前草稿里的端点配置存成命名方案。 */
+    data class SaveProfile(val kind: ProfileKind, val name: String) : SettingsIntent
+    /** 应用一套方案：端点/模型/Key（对话还有协议）整体写回草稿。 */
+    data class ApplyProfile(val kind: ProfileKind, val id: String) : SettingsIntent
+    data class DeleteProfile(val kind: ProfileKind, val id: String) : SettingsIntent
 
     data object TestToken : SettingsIntent
     data object TestTranslator : SettingsIntent
