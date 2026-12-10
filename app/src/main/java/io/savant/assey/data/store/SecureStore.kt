@@ -7,24 +7,11 @@ import com.google.crypto.tink.KeyTemplates
 import com.google.crypto.tink.RegistryConfiguration
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import io.savant.assey.data.store.SecureStore.Companion.KEYSET_PREFS
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * 本地敏感值（MinerU Token / 翻译与对话 API Key）的加解密，密钥生命周期交给 Tink。
- *
- * 结构是两层：
- * - 数据密钥：AES-256-GCM 的 keyset，由 Tink 生成、可轮转；
- * - keyset 自身经 Master Key 加密后以十六进制存进 [KEYSET_PREFS]；
- * - Master Key 由 Android Keystore 持有，用 `android-keystore://` 引用，进程内不可导出。
- *
- * 相比原先手写 `Cipher`，nonce 生成、密文封装、密钥轮转都由 Tink 负责，
- * 业务代码只关心 `encrypt/decrypt` 和「这段密文属于哪个字段」（AAD）。
- *
- * 密文格式：`t1:` + base64(Tink 密文)。
- * 不带前缀的是旧版手写 AES-GCM 密文，只在升级时读一次，读完由 [SettingsStore] 重写。
- */
 class SecureStore(context: Context) {
 
     private val appContext = context.applicationContext
@@ -59,7 +46,7 @@ class SecureStore(context: Context) {
         }
     }
 
-    private fun createAead(): Aead? = try {
+    private fun createAead(): Aead? = runCatching {
         // 装配 AEAD 原语；重复调用是幂等的。
         AeadConfig.register()
         AndroidKeysetManager.Builder()
@@ -70,16 +57,13 @@ class SecureStore(context: Context) {
             .keysetHandle
             // 1.24 起 `getPrimitive(Class)` 已弃用，要显式带上注册表配置
             .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
-    } catch (e: Exception) {
-        null
-    }
+    }.getOrNull()
 
     /**
      * AAD 把密文和字段绑在一起：把 token 的密文原样挪到 apiKey 的位置会解不开，
      * 而不是悄悄把两个值换错。
      */
-    private fun aad(purpose: String): ByteArray = "$AAD_PREFIX$purpose".toByteArray(Charsets.UTF_8)
-
+    private fun aad(purpose: String): ByteArray = "$AAD_PREFIX$purpose".toByteArray()
     private fun decryptLegacy(encoded: String): String? {
         val plain = LegacyCipher.decrypt(encoded) ?: return null
         upgradedFromLegacy = true
@@ -89,7 +73,7 @@ class SecureStore(context: Context) {
     companion object {
         private const val KEYSET_NAME = "assay_secrets_keyset"
         private const val KEYSET_PREFS = "assay_keyset"
-        private const val KEY_TEMPLATE = "AES256_GCM"
+        private const val KEY_TEMPLATE = "AES256_GCM_SIV"
         private const val MASTER_KEY_URI = "android-keystore://assay.secrets.master.v1"
         private const val PREFIX = "t1:"
         private const val AAD_PREFIX = "assay.settings.v1/"

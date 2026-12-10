@@ -11,18 +11,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
-/**
- * OpenAI **Responses** 协议：`POST /responses`。
- *
- * 名字叫 OpenAI 新版接口，但和 Chat Completions 是两套请求体：
- *  - 上下文放 `input`，`system` 改叫 `instructions`（顶层字段，不是消息）
- *  - 令牌上限叫 `max_output_tokens`
- *  - 流式正文只出现在 `response.output_text.delta`，收流靠 `response.completed`
- *
- * **刻意不发 `temperature`**：Responses 这一侧接的多是推理模型（o 系列、gpt-5），
- * 它们对 `temperature` 直接回 400，而默认温度对聊天场景够用。
- * Chat Completions 那侧照旧发，因为那边的用户常常真的要调它。
- */
+
 internal class ResponsesBackend(api: Api) : SseChatBackend(api) {
 
     override val id: String = "responses"

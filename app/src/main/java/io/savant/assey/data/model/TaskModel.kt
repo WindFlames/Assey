@@ -1,5 +1,6 @@
 package io.savant.assey.data.model
 
+import io.savant.assey.core.nowMillis
 import io.savant.assey.data.store.TaskStore
 import io.savant.assey.domain.TaskRecord
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,7 +55,7 @@ class TaskModel(private val store: TaskStore) {
             val list = _tasks.value.toMutableList()
             val index = list.indexOfFirst { it.id == id }
             if (index < 0) return null
-            val updated = block(list[index]).copy(updatedAt = System.currentTimeMillis())
+            val updated = block(list[index]).copy(updatedAt = nowMillis())
             list[index] = updated
             _tasks.value = list
             store.writeAll(list, force = forcePersist)

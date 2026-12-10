@@ -1,6 +1,8 @@
 package io.savant.assey.domain
 
 import kotlinx.serialization.Serializable
+import kotlin.time.Instant
+
 
 /** 对话角色。序列化时按 name 存，读取失败回落到 USER。 */
 @Serializable
@@ -18,19 +20,22 @@ data class ChatMessage(
     val id: String = "",
     val role: ChatRole = ChatRole.USER,
     val content: String = "",
-    val createdAt: Long = 0L,
+    @Serializable(with = InstantEpochMillisSerializer::class)
+    val createdAt: Instant = UnknownTime,
     val error: Boolean = false
 ) {
     val isUser: Boolean get() = role == ChatRole.USER
 }
 
-/** 一次完整的会话。消息量大也不分页，直接整体存在 JSON 里。 */
+/** 一次完整的会话。持久化在 Room 数据库里（见 data/chat/ChatDb.kt），消息不分页整体读取。 */
 @Serializable
 data class ChatSession(
     val id: String = "",
     val title: String = "",
-    val createdAt: Long = 0L,
-    val updatedAt: Long = 0L,
+    @Serializable(with = InstantEpochMillisSerializer::class)
+    val createdAt: Instant = UnknownTime,
+    @Serializable(with = InstantEpochMillisSerializer::class)
+    val updatedAt: Instant = UnknownTime,
     val messages: List<ChatMessage> = emptyList()
 )
 

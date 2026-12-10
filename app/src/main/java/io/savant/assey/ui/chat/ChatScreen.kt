@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
@@ -52,12 +53,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.savant.assey.domain.ChatMessage
 import io.savant.assey.domain.ChatSession
+import io.savant.assey.R
 import io.savant.assey.ui.ChatViewModel
 import io.savant.assey.ui.components.MarkdownBubble
 import io.savant.assey.ui.home.formatTime
@@ -69,7 +73,7 @@ import io.savant.assey.ui.home.formatTime
 fun ChatRoute(
     snackbarHost: SnackbarHostState,
     modelName: String,
-    onBack: () -> Unit,
+    bottomBar: @Composable () -> Unit,
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -89,14 +93,19 @@ fun ChatRoute(
         onDispose { viewModel.flush() }
     }
 
+    // 键盘弹出时把底栏让出来：输入栏和导航栏一起悬在键盘上会挤成一团
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
     ChatScreen(
         state = state,
         modelName = modelName,
         onIntent = viewModel::onIntent,
-        onBack = onBack,
-        snackbarHost = snackbarHost
+        snackbarHost = snackbarHost,
+        bottomBar = if (imeVisible) NoBottomBar else bottomBar
     )
 }
+
+private val NoBottomBar: @Composable () -> Unit = {}
 
 /**
  * 对话页：单会话视图 + 底部输入栏，历史会话放在底部抽屉里。
@@ -110,8 +119,8 @@ fun ChatScreen(
     state: ChatUiState,
     modelName: String,
     onIntent: (ChatIntent) -> Unit,
-    onBack: () -> Unit,
-    snackbarHost: SnackbarHostState
+    snackbarHost: SnackbarHostState,
+    bottomBar: @Composable () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
 
@@ -132,28 +141,24 @@ fun ChatScreen(
                             maxLines = 1
                         )
                         Text(
-                            modelName.ifBlank { "未配置对话服务" },
+                            modelName.ifBlank { stringResource(R.string.chat_no_service) },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
                 actions = {
                     IconButton(onClick = { onIntent(ChatIntent.OpenHistory) }) {
-                        Icon(Icons.Default.History, contentDescription = "历史对话")
+                        Icon(Icons.Default.History, contentDescription = stringResource(R.string.chat_history_title))
                     }
                     IconButton(onClick = { onIntent(ChatIntent.NewSession) }) {
-                        Icon(Icons.Default.Add, contentDescription = "新对话")
+                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.cd_new_chat))
                     }
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHost) }
+        snackbarHost = { SnackbarHost(snackbarHost) },
+        bottomBar = bottomBar
     ) { padding ->
         Column(
             Modifier
@@ -195,7 +200,7 @@ fun ChatScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "正在生成…",
+                                    stringResource(R.string.chat_typing),
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -279,7 +284,7 @@ private fun MessageBubble(
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("复制", fontSize = 11.sp)
+                    Text(stringResource(R.string.chat_copy), fontSize = 11.sp)
                 }
             }
             if (message.error) {
@@ -290,7 +295,7 @@ private fun MessageBubble(
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("重试", fontSize = 11.sp)
+                    Text(stringResource(R.string.chat_retry), fontSize = 11.sp)
                 }
             }
         }
@@ -316,7 +321,7 @@ private fun InputBar(
                 value = value,
                 onValueChange = onValueChange,
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("发消息…", fontSize = 14.sp) },
+                placeholder = { Text(stringResource(R.string.chat_input_hint), fontSize = 14.sp) },
                 maxLines = 6,
                 shape = RoundedCornerShape(20.dp)
             )
@@ -328,7 +333,7 @@ private fun InputBar(
             ) {
                 Icon(
                     if (streaming) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
-                    contentDescription = if (streaming) "停止生成" else "发送"
+                    contentDescription = if (streaming) stringResource(R.string.cd_stop) else stringResource(R.string.cd_send)
                 )
             }
         }
@@ -338,9 +343,9 @@ private fun InputBar(
 @Composable
 private fun EmptyChat(modifier: Modifier = Modifier, onPick: (String) -> Unit) {
     val suggestions = listOf(
-        "把这段报错解释一下：",
-        "帮我写个匹配 Markdown 图片的正则",
-        "把下面这段文字改得更简洁："
+        stringResource(R.string.chat_suggestion_1),
+        stringResource(R.string.chat_suggestion_2),
+        stringResource(R.string.chat_suggestion_3)
     )
     Column(
         modifier = modifier
@@ -349,10 +354,10 @@ private fun EmptyChat(modifier: Modifier = Modifier, onPick: (String) -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("有什么可以帮你？", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.chat_welcome), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
         Text(
-            "消息只保存在本机，走设置里配置的对话服务",
+            stringResource(R.string.chat_local_only),
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -387,11 +392,11 @@ private fun HistorySheet(
             .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp)
     ) {
-        Text("历史对话", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.chat_history_title), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
         if (sessions.isEmpty()) {
             Text(
-                "还没有对话记录",
+                stringResource(R.string.chat_history_empty),
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 24.dp)
@@ -422,16 +427,16 @@ private fun HistorySheet(
                     ) {
                         Text(session.title, fontWeight = FontWeight.Medium, maxLines = 1)
                         Text(
-                            "${formatTime(session.updatedAt)} · ${session.messages.size} 条",
+                            stringResource(R.string.chat_history_count, formatTime(session.updatedAt), session.messages.size),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     IconButton(onClick = { onOpen(session.id) }) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "打开")
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.cd_open))
                     }
                     IconButton(onClick = { onDelete(session.id) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "删除")
+                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.cd_delete))
                     }
                 }
             }

@@ -12,7 +12,7 @@ import kotlinx.serialization.json.contentOrNull
  * 全应用共用的 JSON 配置：读的时候尽量宽容，写的时候一条不漏。
  *
  * - `encodeDefaults = true` —— 必须打开。默认值是「属性默认值」时，kotlinx 会跳过不写；
- *   而 [io.savant.assey.domain.TaskRecord] 的 `createdAt` 默认值是 `System.currentTimeMillis()`，
+ *   而 [io.savant.assey.domain.TaskRecord] 的 `createdAt` 默认值取的是「现在」，
  *   同一毫秒内构造再编码就会被判定成「等于默认值」而丢掉，读回来变成另一个时间。
  *   这个开关也顺带保证请求体里 `enable_formula = true` 这类默认值照样发出去，
  *   不让后端替我们猜。

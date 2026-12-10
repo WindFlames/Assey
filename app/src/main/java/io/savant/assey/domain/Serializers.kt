@@ -6,6 +6,11 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlin.time.Instant
 
 /**
  * 本地持久化（tasks.json / sessions.json）用到的枚举序列化器。
@@ -61,4 +66,35 @@ internal object MineruModelSerializer : KSerializer<MineruModel> {
 
     override fun deserialize(decoder: Decoder): MineruModel =
         MineruModel.fromValue(runCatching { decoder.decodeString() }.getOrNull())
+}
+
+/** 缺失或读不出来的时间戳统一当 0（未知），不要用「现在」——否则旧文件会被顶到列表最前。 */
+internal val UnknownTime: Instant = Instant.fromEpochMilliseconds(0L)
+
+/**
+ * 时间戳落盘固定用 epoch 毫秒（Long），而不是 kotlinx 给 `kotlin.time.Instant` 的默认 ISO 字符串。
+ *
+ * 旧版 sessions.json 里写的就是数字；换成 Instant 后如果跟着改格式，用户手里的历史对话会整份
+ * 读不出来 —— ChatStore 遇到坏文件会把它备份成 sessions.corrupt.json 再清空列表，等于丢记录。
+ * 读的时候两种都认（数字 / ISO-8601），将来真要换格式也不必写迁移。
+ */
+internal object InstantEpochMillisSerializer : KSerializer<Instant> {
+
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("InstantEpochMillis", PrimitiveKind.LONG)
+
+    override fun serialize(encoder: Encoder, value: Instant) =
+        encoder.encodeLong(value.toEpochMilliseconds())
+
+    override fun deserialize(decoder: Decoder): Instant {
+        // 只有 JSON 解码路径拿得到 JsonElement；别的场合按未知处理，不让一个时间戳毁掉整份数据
+        val primitive = (decoder as? JsonDecoder)?.decodeJsonElement() as? JsonPrimitive
+        return when {
+            primitive == null || primitive is JsonNull -> UnknownTime
+            primitive.isString ->
+                runCatching { Instant.parse(primitive.content) }.getOrDefault(UnknownTime)
+
+            else -> primitive.longOrNull?.let { Instant.fromEpochMilliseconds(it) } ?: UnknownTime
+        }
+    }
 }

@@ -11,7 +11,7 @@ class MarkdownChunker(private val maxChars: Int = 2000) {
     fun chunk(source: String): List<Chunk> {
         if (source.isEmpty()) return emptyList()
         val blocks = splitBlocks(source)
-        val chunks = ArrayList<Chunk>()
+        val chunks = mutableListOf<Chunk>()
         val current = StringBuilder()
         var currentJoiner = ""
 

@@ -9,6 +9,7 @@ import io.savant.assey.domain.TranslateStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.time.Instant
 
 class TaskJsonTest {
 
@@ -89,5 +90,28 @@ class TaskJsonTest {
         val json = """[{"title":"没有 id"},{"id":"ok","title":"正常","sourceKind":"LOCAL_FILE"}]"""
         val restored = TaskJson.decode(json)
         assertEquals(listOf("ok"), restored.map { it.id })
+    }
+
+    @Test
+    fun `timestamps are read from epoch millis and written back as numbers`() {
+        // 老版本写的是 Long 毫秒；换成 Instant 后落盘格式不能跟着变成 ISO 字符串
+        val legacy = """
+            [
+              {
+                "id": "old-2",
+                "title": "旧任务",
+                "sourceKind": "LOCAL_FILE",
+                "createdAt": 1700000000000,
+                "updatedAt": 1700000005000
+              }
+            ]
+        """.trimIndent()
+
+        val restored = TaskJson.decode(legacy).single()
+        assertEquals(Instant.fromEpochMilliseconds(1700000000000), restored.createdAt)
+        assertEquals(Instant.fromEpochMilliseconds(1700000005000), restored.updatedAt)
+
+        val json = TaskJson.encode(listOf(restored))
+        assertTrue("时间戳应仍以毫秒数字存", json.contains("\"createdAt\":1700000000000"))
     }
 }

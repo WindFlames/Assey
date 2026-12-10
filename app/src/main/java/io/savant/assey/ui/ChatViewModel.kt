@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.savant.assey.core.nowMillis
 import io.savant.assey.core.userMessage
 import io.savant.assey.data.chat.ChatApi
 import io.savant.assey.data.chat.ChatStore
@@ -129,7 +130,7 @@ class ChatViewModel @Inject constructor(
 
     private fun newSession() {
         stop()
-        val now = System.currentTimeMillis()
+        val now = nowMillis()
         val session = ChatSession(
             id = UUID.randomUUID().toString(),
             title = "新对话",
@@ -150,7 +151,7 @@ class ChatViewModel @Inject constructor(
         val content = raw.trim()
         if (content.isEmpty() || _streaming.value) return
         val session = ensureSession()
-        val now = System.currentTimeMillis()
+        val now = nowMillis()
         val user = ChatMessage(
             id = UUID.randomUUID().toString(),
             role = ChatRole.USER,
@@ -195,7 +196,7 @@ class ChatViewModel @Inject constructor(
             id = UUID.randomUUID().toString(),
             role = ChatRole.ASSISTANT,
             content = "",
-            createdAt = System.currentTimeMillis()
+            createdAt = nowMillis()
         )
         store.mutate(sessionId) { it.copy(messages = it.messages + placeholder) }
 
@@ -271,7 +272,7 @@ class ChatViewModel @Inject constructor(
     private fun ensureSession(): ChatSession {
         val current = active
         if (current != null) return current
-        val now = System.currentTimeMillis()
+        val now = nowMillis()
         val session = ChatSession(
             id = UUID.randomUUID().toString(),
             title = "新对话",

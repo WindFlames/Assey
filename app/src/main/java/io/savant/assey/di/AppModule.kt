@@ -1,6 +1,7 @@
 package io.savant.assey.di
 
 import android.content.Context
+import androidx.room.Room
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -9,6 +10,7 @@ import dagger.hilt.components.SingletonComponent
 import io.savant.assey.core.Http
 import io.savant.assey.core.net.Api
 import io.savant.assey.data.chat.ChatApi
+import io.savant.assey.data.chat.ChatDatabase
 import io.savant.assey.data.chat.ChatStore
 import io.savant.assey.data.download.BuiltInDownloader
 import io.savant.assey.data.download.SystemDownloader
@@ -139,14 +141,21 @@ object AppModule {
         TranslatorFactory(api) { settings.snapshot() }
 
     /**
-     * 对话：协议中间层（OpenAI Chat Completions / Anthropic Messages）+ JSON 会话存储。
+     * 对话：协议中间层（OpenAI Chat Completions / Anthropic Messages）+ Room 会话存储。
      * 都是 lazy 的语义 —— 不在 SingletonComponent 里急切创建，Hilt 只在第一次注入时构造。
      */
     @Provides
     @Singleton
     fun chatApi(api: Api): ChatApi = ChatApi(api)
 
+    /** 会话历史记录的本地库：Room 管理 schema，启动与迁移都交给它。 */
     @Provides
     @Singleton
-    fun chatStore(@ApplicationContext context: Context): ChatStore = ChatStore(context)
+    fun chatDatabase(@ApplicationContext context: Context): ChatDatabase =
+        Room.databaseBuilder(context, ChatDatabase::class.java, "chat.db").build()
+
+    @Provides
+    @Singleton
+    fun chatStore(@ApplicationContext context: Context, db: ChatDatabase): ChatStore =
+        ChatStore(context, db)
 }

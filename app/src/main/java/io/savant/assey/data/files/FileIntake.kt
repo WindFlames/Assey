@@ -7,9 +7,11 @@ import io.savant.assey.core.AppError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.io.path.Path
 
 /**
  * 从 content:// / file:// 流式复制到 App 私有目录，边复制边回报进度。
@@ -55,7 +57,7 @@ class FileIntake(private val context: Context) {
         val knownSize = sizeOf(uri) ?: 0L
         dest.parentFile?.mkdirs()
         var total = 0L
-        try {
+        runCatching{
             val input = context.contentResolver.openInputStream(uri)
                 ?: throw AppError.InvalidInput("无法读取所选文件")
             input.use { source ->
@@ -71,7 +73,7 @@ class FileIntake(private val context: Context) {
                     }
                 }
             }
-        } catch (e: Throwable) {
+        }.onFailure{e->
             dest.delete()
             throw e
         }
