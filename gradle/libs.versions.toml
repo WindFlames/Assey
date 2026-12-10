@@ -22,6 +22,13 @@ markdown = "1.8.1"
 # 图片加载：Markdown 的图片插槽用 Coil 自己实现（版本与 markdown-renderer 的传递依赖对齐）
 coil = "3.6.3"
 retrofit = "3.0.0"
+material3 = "1.5.0"
+kotlinxDatetime = "0.7.0"
+# 会话历史记录改用 Room 持久化；2.8.x 起编译器走 KSP2，与项目里的 KSP 2.3.14 匹配
+room = "2.8.5"
+dataSaverCore = "1.2.4"
+datastoreVersion = "1.3.0"
+dataSaverDataStorePreferences = "1.2.4"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -56,6 +63,14 @@ retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = 
 converter-kotlinx-serialization = { group = "com.squareup.retrofit2", name = "converter-kotlinx-serialization", version.ref = "retrofit" }
 # 设置与冷启动标记的存储：替代 SharedPreferences，读写都走 Flow，且自带旧数据迁移
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
+androidx-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
+androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
+androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
+androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+kotlinx-datetime = { group = "org.jetbrains.kotlinx", name = "kotlinx-datetime", version.ref = "kotlinxDatetime" }
+data-saver-core = { group = "io.github.funnysaltyfish", name = "data-saver-core", version.ref = "dataSaverCore" }
+androidx-datastore = { group = "androidx.datastore", name = "datastore", version.ref = "datastoreVersion" }
+data-saver-data-store-preferences = { group = "io.github.funnysaltyfish", name = "data-saver-data-store-preferences", version.ref = "dataSaverDataStorePreferences" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

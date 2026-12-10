@@ -100,6 +100,8 @@ android {
             )
         }
     }
+    ndkVersion = "30.0.16248370"
+    buildToolsVersion = "37.0.0"
 }
 kotlin {
     compilerOptions {
@@ -115,12 +117,16 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.datastore)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.material3)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.converter.kotlinx.serialization)
+    implementation(libs.data.saver.core)
+    implementation(libs.data.saver.data.store.preferences)
     implementation(libs.hilt.android)
     implementation(libs.retrofit)
     ksp(libs.hilt.compiler)
@@ -129,6 +135,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.tink.android)
+    // 对话历史记录的本地库：Entity/DAO 编译期生成实现，编译器接在 KSP 上
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
     // Markdown 渲染交给 huarangmeng：CommonMark 全量 + GFM + 代码高亮 + LaTeX + 流式
     implementation(libs.markdown.renderer)
     // Markdown 的图片插槽自己实现：相对路径要先按 md 所在目录解析，再交给 Coil
