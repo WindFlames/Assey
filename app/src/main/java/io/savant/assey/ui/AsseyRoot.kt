@@ -9,11 +9,15 @@ import androidx.compose.runtime.remember
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import io.savant.assey.BuildConfig
 import io.savant.assey.ui.chat.ChatRoute
 import io.savant.assey.ui.components.AppUpdateDialog
+import io.savant.assey.ui.components.AsseyBottomBar
+import io.savant.assey.ui.components.BottomTab
+import io.savant.assey.ui.home.HomeIntent
 import io.savant.assey.ui.home.HomeRoute
 import io.savant.assey.ui.settings.SettingsRoute
 import io.savant.assey.ui.tasks.TaskRoute
@@ -24,6 +28,8 @@ import io.savant.assey.ui.tasks.TaskRoute
  * 四个目的地都在这一处声明，ViewModel 只发 [NavTarget] 事件，不直接持有 NavController。
  * 每个目的地都对应一份 UiState：首页/任务页的 UiState 由 AppViewModel 持有（它们的动作
  * 本来就是这个 ViewModel 的事），设置页与对话页各有自己的 ViewModel。
+ *
+ * 首页 / 对话 / 设置是一级页，共用底部导航栏；任务详情是二级页，push 在栈上、不带底栏。
  */
 private object Routes {
     const val HOME = "home"
@@ -41,11 +47,30 @@ fun AsseyRoot(app: AppViewModel) {
     val update by app.update.collectAsState()
     val snackbarHost = remember { SnackbarHostState() }
 
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentTab = when (backStackEntry?.destination?.route) {
+        Routes.CHAT -> BottomTab.Chat
+        Routes.SETTINGS -> BottomTab.Settings
+        else -> BottomTab.Home
+    }
+
     LaunchedEffect(toast) {
         val message = toast
         if (message != null) {
             snackbarHost.showSnackbar(message)
             app.consumeToast()
+        }
+    }
+
+    /**
+     * 一级页之间的切换：回到首页再压栈，并保存/恢复各自的状态。
+     * 这样来回点底栏不会把页面越叠越深，退出对话页时系统返回键也正好落在首页。
+     */
+    fun navigateTab(route: String) {
+        navController.navigate(route) {
+            popUpTo(Routes.HOME) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
         }
     }
 
@@ -57,23 +82,44 @@ fun AsseyRoot(app: AppViewModel) {
                     launchSingleTop = true
                 }
 
-                NavTarget.Settings -> navController.navigate(Routes.SETTINGS) {
-                    launchSingleTop = true
-                }
+                // 任务详情页里点「去配置 Token」时按普通 push：填完保存能直接退回那个任务，
+                // 从一级页进设置才是 tab 切换
+                NavTarget.Settings ->
+                    if (navController.currentBackStackEntry?.destination?.route == Routes.TASK) {
+                        navController.navigate(Routes.SETTINGS) { launchSingleTop = true }
+                    } else {
+                        navigateTab(Routes.SETTINGS)
+                    }
 
-                NavTarget.Chat -> navController.navigate(Routes.CHAT) {
-                    launchSingleTop = true
-                }
-
-                NavTarget.Home -> navController.popBackStack(Routes.HOME, inclusive = false)
+                NavTarget.Chat -> navigateTab(Routes.CHAT)
+                NavTarget.Home -> navigateTab(Routes.HOME)
                 NavTarget.Back -> navController.popBackStack()
             }
         }
     }
 
+    // 底栏同一份定义下发到三个一级页；导入只在首页给，其余页留空位保持图标位置稳定
+    val bottomBar: @Composable () -> Unit = {
+        AsseyBottomBar(
+            current = currentTab,
+            onSelect = { tab ->
+                when (tab) {
+                    BottomTab.Home -> app.goHome()
+                    BottomTab.Chat -> app.openChat()
+                    BottomTab.Settings -> app.openSettings()
+                }
+            },
+            onImport = if (currentTab == BottomTab.Home) {
+                { app.onHomeIntent(HomeIntent.OpenSheet) }
+            } else {
+                null
+            }
+        )
+    }
+
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
-            HomeRoute(app = app, snackbarHost = snackbarHost)
+            HomeRoute(app = app, snackbarHost = snackbarHost, bottomBar = bottomBar)
         }
 
         composable(
@@ -87,7 +133,8 @@ fun AsseyRoot(app: AppViewModel) {
         composable(Routes.SETTINGS) {
             SettingsRoute(
                 snackbarHost = snackbarHost,
-                onBack = { app.back() }
+                onBack = { app.back() },
+                bottomBar = bottomBar
             )
         }
 
@@ -96,7 +143,7 @@ fun AsseyRoot(app: AppViewModel) {
             ChatRoute(
                 snackbarHost = snackbarHost,
                 modelName = settings.chatModel,
-                onBack = { app.back() }
+                bottomBar = bottomBar
             )
         }
     }

@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Assey</string>
+
+    <!-- ===== Common actions ===== -->
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_close">Close</string>
+    <string name="action_parse">Parse</string>
+    <string name="action_ok">OK</string>
+    <string name="action_discard">Discard changes</string>
+    <string name="action_keep_editing">Keep editing</string>
+    <string name="action_custom">Custom…</string>
+    <string name="action_rename">Rename</string>
+    <string name="field_name">Name</string>
+
+    <!-- ===== Content descriptions ===== -->
+    <string name="cd_back">Back</string>
+    <string name="cd_expand">Expand</string>
+    <string name="cd_collapse">Collapse</string>
+    <string name="cd_show">Show</string>
+    <string name="cd_hide">Hide</string>
+    <string name="cd_open">Open</string>
+    <string name="cd_delete">Delete</string>
+    <string name="cd_long_press_hint">Long-press for details</string>
+
+    <!-- ===== Bottom bar ===== -->
+    <string name="tab_home">Home</string>
+    <string name="tab_chat">Chat</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- ===== Home ===== -->
+    <string name="home_subtitle">Documents → Markdown → Chinese</string>
+    <string name="home_task_records">Task history</string>
+    <string name="home_task_count">%1$d tasks</string>
+    <string name="home_rename_hint">Only the name changes — parsing results are untouched. Folders already saved under "Download/Assey" are renamed along with it.</string>
+    <string name="home_delete_task_title">Delete this task?</string>
+    <string name="home_delete_task_message">The Markdown and images of "%1$s", plus the copy under "Download/Assey", will be deleted permanently.</string>
+    <string name="task_default_title">this task</string>
+    <string name="home_rename_desc">Folders in the download directory are renamed too</string>
+    <string name="home_delete_desc">Deletes the Markdown, images and the copy in the download directory</string>
+    <string name="home_delete_files">Delete task and files</string>
+    <string name="home_empty_title">No tasks yet</string>
+    <string name="home_empty_desc">Tap + in the bottom-right corner to pick a document or image, or paste a remote link to start parsing</string>
+    <string name="task_no_backend">Waiting for backend selection</string>
+    <string name="task_pages">%1$d pages</string>
+    <string name="task_has_translation">Chinese translation included</string>
+
+    <!-- ===== Import sheet ===== -->
+    <string name="import_title">Import documents</string>
+    <string name="import_desc">PDF, Word, PPT and images can be multi-selected. Confirm them in the list below, then queue them for parsing together.</string>
+    <string name="import_pick_document">Pick documents</string>
+    <string name="import_pick_more">Add more</string>
+    <string name="import_pick_document_sub">PDF / Word / PPT</string>
+    <string name="import_pick_image">Pick images</string>
+    <string name="import_pick_image_sub">Scans / screenshots</string>
+    <string name="import_url_label">Remote document link</string>
+    <string name="import_backend_lite">Current backend: Lite parsing — no Token needed; server limit 10MB / 20 pages per file, no images returned</string>
+    <string name="import_backend_precise">Current backend: MinerU precise parsing — server limit 200MB / 600 pages per file, images included</string>
+    <string name="import_backend_no_token">No Token configured; Lite parsing will be used automatically (≤10MB, no images)</string>
+    <string name="import_backend_suffix"> Multiple files are parsed one by one in list order.</string>
+    <string name="import_pending_count">Pending upload: %1$d</string>
+    <string name="import_pending_problem">%1$d have issues</string>
+    <string name="import_reading">Reading file info…</string>
+    <string name="import_start_disabled">No files ready for upload</string>
+    <string name="import_start_count">Parse %1$d files</string>
+    <string name="cd_remove_pending">Remove from list</string>
+
+    <!-- ===== Parsing options (home & settings) ===== -->
+    <string name="options_title">Parsing options</string>
+    <string name="options_model">Parsing model</string>
+    <string name="options_model_vlm">Multimodal LLM; better formula and layout restoration (official default)</string>
+    <string name="options_model_pipeline">Classic pipeline; best compatibility and most stable output structure</string>
+    <string name="options_model_html">For web / HTML documents</string>
+    <string name="options_page_ranges">Page range (optional)</string>
+    <string name="options_page_ranges_hint">1-10 or 2,4-6</string>
+    <string name="options_page_ranges_support">Leave empty to parse the whole document</string>
+    <string name="options_ocr">OCR</string>
+    <string name="options_ocr_desc">Usually unnecessary for born-digital papers</string>
+    <string name="options_formula">Formula recognition</string>
+    <string name="options_formula_desc">Preserve LaTeX formulas</string>
+    <string name="options_table">Table recognition</string>
+    <string name="options_table_desc">Preserve Markdown tables</string>
+
+    <!-- ===== Task page ===== -->
+    <string name="task_fallback">Task</string>
+    <string name="task_missing">Task not found or deleted</string>
+    <string name="cd_delete_task">Delete task</string>
+    <string name="task_delete_title">Delete task?</string>
+    <string name="task_delete_message">The parsed Markdown and images will be deleted, along with the copy under "Download/Assey". This cannot be undone.</string>
+    <string name="task_percent">%1$d%%</string>
+    <string name="task_queued_hint">Other tasks are still parsing ahead of this one; it will start automatically, or you can cancel it now</string>
+    <string name="task_processing">Processing…</string>
+    <string name="task_progress_pages">Processed %1$d/%2$d pages</string>
+    <string name="task_backend">Parsing backend: %1$s</string>
+    <string name="action_cancel_task">Cancel task</string>
+    <string name="task_background_hint">You can leave the app or lock the screen — the task keeps running in a foreground service. Check progress or cancel it from the notification.</string>
+    <string name="task_failed">Task failed</string>
+    <string name="task_unknown_error">Unknown error</string>
+    <string name="action_retry_parse">Parse again</string>
+    <string name="action_check_token">Check Token in Settings</string>
+    <string name="task_canceled">Task canceled; temporary files cleaned up.</string>
+    <string name="task_translate_failed">Translation failed (original text kept)</string>
+    <string name="task_translate_retry_hint">Please retry the translation</string>
+    <string name="action_retry_translate">Retry translation</string>
+    <string name="task_saved_to">Saved to %1$s</string>
+    <string name="task_not_saved">Not saved to the download directory</string>
+    <string name="action_save_copy">Save a copy</string>
+    <string name="task_content_missing">Content missing; please parse again</string>
+    <string name="task_result_missing_title">Result missing from the download directory</string>
+    <string name="task_result_missing_message">full.md is gone from %1$s — it may have been moved or deleted. The in-app copy is still readable.</string>
+    <string name="action_resave">Save to download directory again</string>
+    <string name="download_prefix">Download/</string>
+    <string name="tab_original">Original</string>
+    <string name="tab_translated">Translation</string>
+    <string name="action_export_md">Export MD</string>
+    <string name="action_export_md_translated">Export translated MD</string>
+    <string name="action_export_zip">Export ZIP</string>
+    <string name="action_share">Share</string>
+    <string name="action_retranslate">Translate again</string>
+
+    <!-- ===== Chat ===== -->
+    <string name="chat_no_service">Chat service not configured</string>
+    <string name="chat_history_title">Chat history</string>
+    <string name="cd_new_chat">New chat</string>
+    <string name="chat_typing">Generating…</string>
+    <string name="chat_copy">Copy</string>
+    <string name="chat_retry">Retry</string>
+    <string name="chat_input_hint">Message…</string>
+    <string name="cd_stop">Stop generating</string>
+    <string name="cd_send">Send</string>
+    <string name="chat_suggestion_1">Explain this error message:</string>
+    <string name="chat_suggestion_2">Write a regex that matches Markdown images</string>
+    <string name="chat_suggestion_3">Make this text more concise:</string>
+    <string name="chat_welcome">How can I help?</string>
+    <string name="chat_local_only">Messages stay on this device only, using the chat service configured in Settings</string>
+    <string name="chat_history_empty">No conversations yet</string>
+    <string name="chat_history_count">%1$s · %2$d messages</string>
+
+    <!-- ===== Settings ===== -->
+    <string name="settings_dirty">Unsaved changes</string>
+    <string name="settings_discard_title">Discard unsaved changes?</string>
+    <string name="settings_discard_message">Edited Tokens, endpoints and default options will revert to the last saved values.</string>
+    <string name="settings_keystore_note">Tokens and API keys are encrypted with Android Keystore and stored on this device only; they never ship inside the APK.</string>
+    <string name="group_parse">Parsing</string>
+    <string name="group_model_service">Model services</string>
+    <string name="row_parser_title">Parsing settings</string>
+    <string name="row_token_title">MinerU Token</string>
+    <string name="row_translator_title">Translation service</string>
+    <string name="row_chat_title">Chat service</string>
+    <string name="group_appearance">Appearance</string>
+    <string name="field_theme">Theme</string>
+    <string name="desc_theme_system">Follow the system dark mode setting</string>
+    <string name="desc_theme_light">Always use light colors</string>
+    <string name="desc_theme_dark">Always use dark colors</string>
+    <string name="field_ui_language">App language</string>
+    <string name="desc_language_system">Follow the system language</string>
+    <string name="desc_language_chinese">Use Chinese regardless of system language</string>
+    <string name="desc_language_english">Use English regardless of system language</string>
+    <string name="parser_hint">These are the defaults for new tasks. They can be changed per-import in the import sheet without writing back here.</string>
+    <string name="field_parser_backend">Parsing backend</string>
+    <string name="desc_parser_auto">Precise with a Token (server limit 200MB); otherwise Lite (≤10MB, no images)</string>
+    <string name="desc_parser_precision">MinerU precise parsing; returns Markdown + images, no local file size limit</string>
+    <string name="desc_parser_lite">Token-free, Markdown only; server limit 10MB / 20 pages</string>
+    <string name="field_download_mode">Result download mode</string>
+    <string name="chat_base_url_placeholder">Leave empty to follow the translation service</string>
+    <string name="download_mode_note">Both modes only affect how the result package is transferred: once parsing finishes, the body and images are stored under "Download/Assey/&lt;title&gt;/" and intermediate files are removed. System downloads resume even if killed midway.</string>
+    <string name="field_default_model">Default model</string>
+    <string name="default_model_support">Only affects new tasks; existing tasks keep their model</string>
+    <string name="field_language">Default language</string>
+    <string name="language_support">Leave empty for ch</string>
+    <string name="settings_ocr_desc">Only needed for scanned documents</string>
+    <string name="auto_translate">Auto-translate after parsing</string>
+    <string name="auto_translate_desc">When off, you can still translate manually from the result page</string>
+    <string name="token_section_hint">Precise parsing needs a Token. Without one it still works — it just falls back to Token-free Lite parsing (no images).</string>
+    <string name="token_create_note">Create the Token at mineru.net/apiManage; use the button on the right to test it before saving.</string>
+    <string name="token_placeholder">Paste the Token from mineru.net</string>
+    <string name="cd_hide_token">Hide Token</string>
+    <string name="cd_show_token">Show Token</string>
+    <string name="cd_test_token">Check whether the Token is valid</string>
+    <string name="translator_hint">Pick a provider to auto-fill the endpoint, or point it at any OpenAI-compatible endpoint.</string>
+    <string name="field_provider">Provider</string>
+    <string name="provider_switch_note">Switching providers replaces the endpoint and model with recommended values; you can still edit them below</string>
+    <string name="base_url_support">Fill up to /v1: the actual request goes to "this address + /chat/completions"</string>
+    <string name="field_model">Model</string>
+    <string name="model_support_manual">Type a model name manually; pick a provider first to get candidates</string>
+    <string name="model_support_list">Pick from the candidates or edit directly; a wrong model name returns an error</string>
+    <string name="field_api_key">API key (optional)</string>
+    <string name="api_key_support_optional">Leave empty when the endpoint needs no auth (local vLLM / Ollama)</string>
+    <string name="action_test_translator">Test translation service</string>
+    <string name="chat_section_hint">OpenAI-compatible or Anthropic Messages; when the key is empty the translation key is reused.</string>
+    <string name="chat_provider_note_switch">Switching providers replaces the endpoint, model and protocol with recommended values</string>
+    <string name="chat_provider_note_custom">Leave the Base URL empty to follow the translation service (translation not configured yet); picking a provider configures a separate set here</string>
+    <string name="chat_provider_note_follow">Base URL left empty; currently the same as the translation service (%1$s)</string>
+    <string name="chat_url_support_chat">Appends /chat/completions; fill up to /v1</string>
+    <string name="chat_url_support_responses">Appends /responses; also fill up to /v1</string>
+    <string name="chat_url_support_anthropic">Appends /v1/messages (fill up to /v1 or the root address)</string>
+    <string name="chat_url_support_auto">Protocol guessed from the address: anthropic / claude uses Messages, everything else Chat Completions</string>
+    <string name="field_protocol">Protocol</string>
+    <string name="desc_protocol_auto">Guessed from the address: anthropic / claude uses Messages, everything else Chat Completions</string>
+    <string name="desc_protocol_chat_completions">POST /chat/completions; widest compatibility</string>
+    <string name="desc_protocol_responses">POST /responses; OpenAI\'s newer API</string>
+    <string name="desc_protocol_anthropic">POST /v1/messages with x-api-key auth</string>
+    <string name="chat_model_support_no_fetch">Decided by the endpoint; can differ from the translation model. Fetch it from the endpoint directly</string>
+    <string name="chat_model_support_fetched">%1$d models fetched from the endpoint — tap the arrow to pick one</string>
+    <string name="action_fetch_models">Fetch model list</string>
+    <string name="chat_key_placeholder">Leave empty to reuse the translation key</string>
+    <string name="chat_key_support">When empty, the translation service key is used</string>
+    <string name="system_prompt_placeholder">Leave empty to send no system message</string>
+    <string name="system_prompt_support">Sent with every request; the next message applies the change</string>
+    <string name="action_test_chat">Test chat service</string>
+    <string name="probe_running">Testing %1$s…</string>
+    <string name="probe_success_title">%1$s check passed</string>
+    <string name="probe_failure_title">%1$s check failed</string>
+    <string name="saving">Saving…</string>
+    <string name="action_save_settings">Save settings</string>
+    <string name="already_saved">Saved</string>
+    <string name="custom_field_title">Custom %1$s</string>
+
+    <!-- ===== Update dialog ===== -->
+    <string name="update_title">New version %1$s</string>
+    <string name="update_message">Current version is %1$s. %2$s has been released on GitHub.</string>
+    <string name="action_download">Download</string>
+    <string name="action_later">Later</string>
+
+    <!-- ===== Markdown image placeholders ===== -->
+    <string name="image_invalid_path">Invalid image path</string>
+    <string name="image_load_failed">Image failed to load</string>
+    <string name="image_caption">Image</string>
+</resources>

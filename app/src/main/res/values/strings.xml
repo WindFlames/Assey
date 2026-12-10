@@ -1,4 +1,232 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Assey</string>
+
+    <!-- ===== 通用动作 ===== -->
+    <string name="action_save">保存</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_delete">删除</string>
+    <string name="action_clear">清空</string>
+    <string name="action_close">关闭</string>
+    <string name="action_parse">解析</string>
+    <string name="action_rename">重命名</string>
+    <string name="field_name">名称</string>
+    <string name="action_ok">确定</string>
+    <string name="action_discard">放弃修改</string>
+    <string name="action_keep_editing">继续编辑</string>
+    <string name="action_custom">自定义…</string>
+
+    <!-- ===== 通用无障碍描述 ===== -->
+    <string name="cd_back">返回</string>
+    <string name="cd_expand">展开</string>
+    <string name="cd_collapse">收起</string>
+    <string name="cd_show">显示</string>
+    <string name="cd_hide">隐藏</string>
+    <string name="cd_open">打开</string>
+    <string name="cd_delete">删除</string>
+    <string name="cd_long_press_hint">长按查看说明</string>
+
+    <!-- ===== 底栏 ===== -->
+    <string name="tab_home">首页</string>
+    <string name="tab_chat">对话</string>
+    <string name="tab_settings">设置</string>
+
+    <!-- ===== 首页 ===== -->
+    <string name="home_subtitle">文档 → Markdown → 中文</string>
+    <string name="home_task_records">任务记录</string>
+    <string name="home_task_count">%1$d 个</string>
+    <string name="home_rename_hint">只改名字，不影响解析结果；已保存到「下载/Assey」的文件夹会一起改名。</string>
+    <string name="home_delete_task_title">删除这个任务？</string>
+    <string name="home_delete_task_message">「%1$s」的 Markdown、图片，以及「下载/Assey」里的那一份都会删掉，无法恢复。</string>
+    <string name="task_default_title">该任务</string>
+    <string name="home_rename_desc">已保存到下载目录的文件夹会一起改名</string>
+    <string name="home_delete_desc">Markdown、图片与下载目录里的副本一并删除</string>
+    <string name="home_delete_files">删除任务与文件</string>
+    <string name="home_empty_title">还没有任务</string>
+    <string name="home_empty_desc">点右下角的 + 选择文档或图片，也可以粘贴远程链接开始解析</string>
+    <string name="task_no_backend">等待选择后端</string>
+    <string name="task_pages">%1$d 页</string>
+    <string name="task_has_translation">含中文译文</string>
+
+    <!-- ===== 导入面板 ===== -->
+    <string name="import_title">导入文档</string>
+    <string name="import_desc">PDF、Word、PPT 与图片都可以多选；选完先在下面的列表里确认，再一起排队解析。</string>
+    <string name="import_pick_document">选择文档</string>
+    <string name="import_pick_more">继续添加</string>
+    <string name="import_pick_document_sub">PDF / Word / PPT</string>
+    <string name="import_pick_image">选择图片</string>
+    <string name="import_pick_image_sub">扫描页 / 截图</string>
+    <string name="import_url_label">远程文档链接</string>
+    <string name="import_backend_lite">当前后端：轻量解析，免 Token，服务端限单文件 ≤10MB / ≤20 页，不返回图片</string>
+    <string name="import_backend_precise">当前后端：MinerU 精准解析，服务端限单文件 ≤200MB / ≤600 页，带图片</string>
+    <string name="import_backend_no_token">未配置 Token，将自动使用轻量解析（≤10MB，无图片）</string>
+    <string name="import_backend_suffix">。多个文件会按列表顺序逐个解析。</string>
+    <string name="import_pending_count">待上传 %1$d</string>
+    <string name="import_pending_problem">%1$d 个有问题</string>
+    <string name="import_reading">正在读取文件信息…</string>
+    <string name="import_start_disabled">没有可上传的文件</string>
+    <string name="import_start_count">开始解析 %1$d 个</string>
+    <string name="cd_remove_pending">从列表移除</string>
+
+    <!-- ===== 解析选项（首页与设置共用） ===== -->
+    <string name="options_title">解析选项</string>
+    <string name="options_model">解析模型</string>
+    <string name="options_model_vlm">多模态大模型，公式与版式还原更好（官方默认）</string>
+    <string name="options_model_pipeline">传统管线，兼容性最好，输出结构最稳定</string>
+    <string name="options_model_html">面向网页 / HTML 类文档</string>
+    <string name="options_page_ranges">页码范围（可选）</string>
+    <string name="options_page_ranges_hint">1-10 或 2,4-6</string>
+    <string name="options_page_ranges_support">留空解析全文</string>
+    <string name="options_ocr">OCR 识别</string>
+    <string name="options_ocr_desc">电子版论文通常不需要开启</string>
+    <string name="options_formula">公式识别</string>
+    <string name="options_formula_desc">保留 LaTeX 公式</string>
+    <string name="options_table">表格识别</string>
+    <string name="options_table_desc">保留 Markdown 表格</string>
+
+    <!-- ===== 任务页 ===== -->
+    <string name="task_fallback">任务</string>
+    <string name="task_missing">任务不存在或已删除</string>
+    <string name="cd_delete_task">删除任务</string>
+    <string name="task_delete_title">删除任务？</string>
+    <string name="task_delete_message">将同时删除已解析的 Markdown、图片，以及「下载/Assey」里的那一份，无法恢复。</string>
+    <string name="task_percent">%1$d%%</string>
+    <string name="task_queued_hint">前面还有任务在解析，轮到它会自动开始；也可以直接取消</string>
+    <string name="task_processing">处理中…</string>
+    <string name="task_progress_pages">已处理 %1$d/%2$d 页</string>
+    <string name="task_backend">解析后端：%1$s</string>
+    <string name="action_cancel_task">取消任务</string>
+    <string name="task_background_hint">可以切到后台或锁屏，任务会在前台服务中继续；通知栏可查看进度并取消。</string>
+    <string name="task_failed">任务失败</string>
+    <string name="task_unknown_error">未知错误</string>
+    <string name="action_retry_parse">重新解析</string>
+    <string name="action_check_token">去设置页检查 Token</string>
+    <string name="task_canceled">任务已取消，临时文件已清理。</string>
+    <string name="task_translate_failed">翻译失败（原文已保留）</string>
+    <string name="task_translate_retry_hint">请重试翻译</string>
+    <string name="action_retry_translate">重试翻译</string>
+    <string name="task_saved_to">已保存到 %1$s</string>
+    <string name="task_not_saved">未保存到下载目录</string>
+    <string name="action_save_copy">保存一份</string>
+    <string name="task_content_missing">内容缺失，请重新解析</string>
+    <string name="task_result_missing_title">下载目录里的结果不见了</string>
+    <string name="task_result_missing_message">%1$s 下找不到 full.md，可能被移动或删除了。App 内的副本仍可正常阅读。</string>
+    <string name="action_resave">重新保存到下载目录</string>
+    <string name="download_prefix">下载/</string>
+    <string name="tab_original">原文</string>
+    <string name="tab_translated">译文</string>
+    <string name="action_export_md">导出 MD</string>
+    <string name="action_export_md_translated">导出译文 MD</string>
+    <string name="action_export_zip">导出 ZIP</string>
+    <string name="action_share">分享</string>
+    <string name="action_retranslate">重新翻译</string>
+
+    <!-- ===== 对话页 ===== -->
+    <string name="chat_no_service">未配置对话服务</string>
+    <string name="chat_history_title">历史对话</string>
+    <string name="cd_new_chat">新对话</string>
+    <string name="chat_typing">正在生成…</string>
+    <string name="chat_copy">复制</string>
+    <string name="chat_retry">重试</string>
+    <string name="chat_input_hint">发消息…</string>
+    <string name="cd_stop">停止生成</string>
+    <string name="cd_send">发送</string>
+    <string name="chat_suggestion_1">把这段报错解释一下：</string>
+    <string name="chat_suggestion_2">帮我写个匹配 Markdown 图片的正则</string>
+    <string name="chat_suggestion_3">把下面这段文字改得更简洁：</string>
+    <string name="chat_welcome">有什么可以帮你？</string>
+    <string name="chat_local_only">消息只保存在本机，走设置里配置的对话服务</string>
+    <string name="chat_history_empty">还没有对话记录</string>
+    <string name="chat_history_count">%1$s · %2$d 条</string>
+
+    <!-- ===== 设置页 ===== -->
+    <string name="settings_dirty">有未保存的修改</string>
+    <string name="settings_discard_title">放弃未保存的修改？</string>
+    <string name="settings_discard_message">改过的 Token、端点、默认参数都会回到上次保存的样子。</string>
+    <string name="settings_keystore_note">Token 与 API Key 使用 Android Keystore 加密后保存在本机，不会写入安装包。</string>
+    <string name="group_parse">解析</string>
+    <string name="group_model_service">模型服务</string>
+    <string name="row_parser_title">解析设置</string>
+    <string name="row_token_title">MinerU Token</string>
+    <string name="row_translator_title">翻译服务</string>
+    <string name="row_chat_title">对话服务</string>
+    <string name="group_appearance">外观</string>
+    <string name="field_theme">主题模式</string>
+    <string name="desc_theme_system">跟随系统深浅色设置</string>
+    <string name="desc_theme_light">始终使用浅色</string>
+    <string name="desc_theme_dark">始终使用深色</string>
+    <string name="field_ui_language">界面语言</string>
+    <string name="desc_language_system">跟随系统语言</string>
+    <string name="desc_language_chinese">界面固定为中文</string>
+    <string name="desc_language_english">界面固定为英文</string>
+    <string name="parser_hint">这些是新建任务时的默认值；导入面板里可以临时改，不会回写到这里。</string>
+    <string name="field_parser_backend">解析后端</string>
+    <string name="desc_parser_auto">有 Token 走精准（服务端 ≤200MB），否则轻量（≤10MB，无图片）</string>
+    <string name="desc_parser_precision">MinerU 精准解析，返回 Markdown + 图片，本地不限制文件大小</string>
+    <string name="desc_parser_lite">免 Token，仅 Markdown，服务端限 ≤10MB / ≤20 页</string>
+    <string name="field_download_mode">结果下载方式</string>
+    <string name="chat_base_url_placeholder">留空则跟随翻译服务</string>
+    <string name="download_mode_note">两种方式都只影响结果包的传输：解析完成后统一把正文与图片存到「下载/Assey/&lt;标题&gt;/」，中间产物会删掉。系统下载在半途被杀后也能继续。</string>
+    <string name="field_default_model">默认模型</string>
+    <string name="default_model_support">只影响新建任务，已有任务保持不变</string>
+    <string name="field_language">默认语言</string>
+    <string name="language_support">留空按 ch 处理</string>
+    <string name="settings_ocr_desc">扫描件才需要开启</string>
+    <string name="auto_translate">解析完成后自动翻译</string>
+    <string name="auto_translate_desc">关闭后仍可在结果页手动翻译</string>
+    <string name="token_section_hint">精准解析需要 Token；不填也能用，只是会走免 Token 的轻量解析（无图片）。</string>
+    <string name="token_create_note">Token 在 mineru.net/apiManage 创建；输入框右侧的按钮可以先测一下再保存。</string>
+    <string name="token_placeholder">粘贴 mineru.net 的 Token</string>
+    <string name="cd_hide_token">隐藏 Token</string>
+    <string name="cd_show_token">显示 Token</string>
+    <string name="cd_test_token">检测 Token 是否有效</string>
+    <string name="translator_hint">选服务商自动填端点；也可以指向任意 OpenAI 兼容端点。</string>
+    <string name="field_provider">服务商</string>
+    <string name="provider_switch_note">换服务商会把端点与模型一起换成推荐值，下面仍可手改</string>
+    <string name="base_url_support">要填到 /v1：实际请求是「这个地址 + /chat/completions」</string>
+    <string name="field_model">模型</string>
+    <string name="model_support_manual">手填模型名；先选一个服务商就有候选可选</string>
+    <string name="model_support_list">可从候选里选，也可以直接改；模型名写错会报错</string>
+    <string name="field_api_key">API Key（可留空）</string>
+    <string name="api_key_support_optional">端点不需要鉴权时留空（本地 vLLM / Ollama）</string>
+    <string name="action_test_translator">测试翻译服务</string>
+    <string name="chat_section_hint">OpenAI 兼容或 Anthropic Messages；Key 留空则复用翻译 Key。</string>
+    <string name="chat_provider_note_switch">换服务商会把端点、模型与协议一起换成推荐值</string>
+    <string name="chat_provider_note_custom">Base URL 留空则跟随翻译服务（翻译还没配）；选服务商可以在这里单独配一套</string>
+    <string name="chat_provider_note_follow">Base URL 留空，当前跟翻译服务一致（%1$s）</string>
+    <string name="chat_url_support_chat">会拼上 /chat/completions；填到 /v1 为止即可</string>
+    <string name="chat_url_support_responses">会拼上 /responses；同样填到 /v1 为止</string>
+    <string name="chat_url_support_anthropic">会拼上 /v1/messages（填到 /v1 或根地址都行）</string>
+    <string name="chat_url_support_auto">按地址猜协议：含 anthropic / claude 走 Messages，其余走 Chat Completions</string>
+    <string name="field_protocol">协议</string>
+    <string name="desc_protocol_auto">按地址猜：含 anthropic / claude 走 Messages，其余走 Chat Completions</string>
+    <string name="desc_protocol_chat_completions">POST /chat/completions，兼容面最广</string>
+    <string name="desc_protocol_responses">POST /responses，OpenAI 新版接口</string>
+    <string name="desc_protocol_anthropic">POST /v1/messages，x-api-key 鉴权</string>
+    <string name="chat_model_support_no_fetch">由端点决定，可以和翻译服务的模型不同；也可以直接从端点读</string>
+    <string name="chat_model_support_fetched">已从端点读到 %1$d 个模型，点右侧箭头选择</string>
+    <string name="action_fetch_models">读取模型列表</string>
+    <string name="chat_key_placeholder">留空则复用翻译 Key</string>
+    <string name="chat_key_support">留空时使用翻译服务的 Key</string>
+    <string name="system_prompt_placeholder">留空则不发 system 消息</string>
+    <string name="system_prompt_support">每次请求都会带上；改完下一条消息就生效</string>
+    <string name="action_test_chat">测试对话服务</string>
+    <string name="probe_running">正在测试%1$s…</string>
+    <string name="probe_success_title">%1$s检查通过</string>
+    <string name="probe_failure_title">%1$s检查未通过</string>
+    <string name="saving">保存中…</string>
+    <string name="action_save_settings">保存设置</string>
+    <string name="already_saved">已保存</string>
+    <string name="custom_field_title">自定义%1$s</string>
+
+    <!-- ===== 更新对话框 ===== -->
+    <string name="update_title">有新版本 %1$s</string>
+    <string name="update_message">当前版本 %1$s，GitHub 上已经发布了 %2$s。</string>
+    <string name="action_download">去下载</string>
+    <string name="action_later">以后再说</string>
+
+    <!-- ===== Markdown 图片占位 ===== -->
+    <string name="image_invalid_path">图片路径无效</string>
+    <string name="image_load_failed">图片加载失败</string>
+    <string name="image_caption">图片</string>
 </resources>

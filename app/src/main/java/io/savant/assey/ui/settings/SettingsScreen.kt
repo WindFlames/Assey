@@ -1,8 +1,11 @@
 package io.savant.assey.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,19 +55,25 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import io.savant.assey.domain.AppLanguage
 import io.savant.assey.domain.ChatProtocol
 import io.savant.assey.domain.DownloadMode
 import io.savant.assey.domain.MineruModel
 import io.savant.assey.domain.ModelProvider
 import io.savant.assey.domain.ParserKind
+import io.savant.assey.domain.ThemeMode
+import io.savant.assey.R
 import io.savant.assey.ui.components.ModelMenuField
 import io.savant.assey.ui.components.OptionMenuField
 
@@ -77,6 +87,7 @@ import io.savant.assey.ui.components.OptionMenuField
 fun SettingsRoute(
     snackbarHost: SnackbarHostState,
     onBack: () -> Unit,
+    bottomBar: @Composable () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -94,7 +105,8 @@ fun SettingsRoute(
         state = state,
         onIntent = viewModel::onIntent,
         onBack = { viewModel.onIntent(SettingsIntent.Back) },
-        snackbarHost = snackbarHost
+        snackbarHost = snackbarHost,
+        bottomBar = bottomBar
     )
 }
 
@@ -104,7 +116,8 @@ fun SettingsScreen(
     state: SettingsUiState,
     onIntent: (SettingsIntent) -> Unit,
     onBack: () -> Unit,
-    snackbarHost: SnackbarHostState
+    snackbarHost: SnackbarHostState,
+    bottomBar: @Composable () -> Unit = {}
 ) {
     // 子页要能返回列表，列表上有未保存修改时返回要先确认——统一交给 Back 处理，
     // 系统返回键与顶栏返回走同一条路
@@ -120,7 +133,7 @@ fun SettingsScreen(
                         Text(state.section.title)
                         if (state.isDirty) {
                             Text(
-                                "有未保存的修改",
+                                stringResource(R.string.settings_dirty),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.tertiary
                             )
@@ -128,13 +141,17 @@ fun SettingsScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    // 根列表本身是一级页，回首页交给底栏；只有进到子节或改过参数时才需要返回箭头
+                    if (!state.atRoot || state.isDirty) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
+                        }
                     }
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHost) }
+        snackbarHost = { SnackbarHost(snackbarHost) },
+        bottomBar = bottomBar
     ) { padding ->
         Column(
             Modifier
@@ -159,10 +176,11 @@ fun SettingsScreen(
                 ProbeCard(probe) { onIntent(SettingsIntent.DismissProbe) }
             }
 
-            SaveBar(state, onIntent)
+            // 有未保存的修改才出现保存栏；常态下不放一颗灰「已保存」按钮占位
+            if (state.isDirty) SaveBar(state, onIntent)
 
             Text(
-                "Token 与 API Key 使用 Android Keystore 加密后保存在本机，不会写入安装包。",
+                stringResource(R.string.settings_keystore_note),
                 fontSize = 11.sp,
                 lineHeight = 17.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -174,15 +192,15 @@ fun SettingsScreen(
     if (state.discardPrompt) {
         AlertDialog(
             onDismissRequest = { onIntent(SettingsIntent.DismissDiscard) },
-            title = { Text("放弃未保存的修改？") },
-            text = { Text("改过的 Token、端点、默认参数都会回到上次保存的样子。") },
+            title = { Text(stringResource(R.string.settings_discard_title)) },
+            text = { Text(stringResource(R.string.settings_discard_message)) },
             confirmButton = {
                 TextButton(onClick = { onIntent(SettingsIntent.DiscardAndBack) }) {
-                    Text("放弃修改", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.action_discard), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { onIntent(SettingsIntent.DismissDiscard) }) { Text("继续编辑") }
+                TextButton(onClick = { onIntent(SettingsIntent.DismissDiscard) }) { Text(stringResource(R.string.action_keep_editing)) }
             }
         )
     }
@@ -196,39 +214,75 @@ fun SettingsScreen(
  */
 @Composable
 private fun SettingsRoot(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        GroupLabel("解析")
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        GroupLabel(stringResource(R.string.group_parse))
         SettingsGroup {
             SettingsRow(
                 icon = Icons.Outlined.Tune,
-                title = "解析设置",
+                title = stringResource(R.string.row_parser_title),
                 subtitle = state.parserSummary,
                 onClick = { onIntent(SettingsIntent.OpenSection(SettingsSection.PARSER)) }
             )
-            HorizontalDivider(Modifier.padding(start = 56.dp))
+            HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
             SettingsRow(
                 icon = Icons.Outlined.Key,
-                title = "MinerU Token",
+                title = stringResource(R.string.row_token_title),
                 subtitle = state.tokenSummary,
                 onClick = { onIntent(SettingsIntent.OpenSection(SettingsSection.TOKEN)) }
             )
         }
 
-        GroupLabel("模型服务")
+        GroupLabel(stringResource(R.string.group_model_service))
         SettingsGroup {
             SettingsRow(
                 icon = Icons.Outlined.Translate,
-                title = "翻译服务",
+                title = stringResource(R.string.row_translator_title),
                 subtitle = state.translatorSummary,
                 onClick = { onIntent(SettingsIntent.OpenSection(SettingsSection.TRANSLATOR)) }
             )
-            HorizontalDivider(Modifier.padding(start = 56.dp))
+            HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
             SettingsRow(
                 icon = Icons.Outlined.Forum,
-                title = "对话服务",
+                title = stringResource(R.string.row_chat_title),
                 subtitle = state.chatSummary,
                 onClick = { onIntent(SettingsIntent.OpenSection(SettingsSection.CHAT)) }
             )
+        }
+
+        GroupLabel(stringResource(R.string.group_appearance))
+        SettingsGroup {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                // optionDescription 是普通 lambda（非组合上下文），文案先在组合期取好
+                val themeDescriptions = mapOf(
+                    ThemeMode.SYSTEM to stringResource(R.string.desc_theme_system),
+                    ThemeMode.LIGHT to stringResource(R.string.desc_theme_light),
+                    ThemeMode.DARK to stringResource(R.string.desc_theme_dark)
+                )
+                val languageDescriptions = mapOf(
+                    AppLanguage.SYSTEM to stringResource(R.string.desc_language_system),
+                    AppLanguage.CHINESE to stringResource(R.string.desc_language_chinese),
+                    AppLanguage.ENGLISH to stringResource(R.string.desc_language_english)
+                )
+                OptionMenuField(
+                    label = stringResource(R.string.field_theme),
+                    selected = state.form.themeMode,
+                    options = ThemeMode.entries,
+                    optionLabel = { it.label },
+                    optionDescription = { themeDescriptions[it].orEmpty() },
+                    onSelect = { onIntent(SettingsIntent.ThemeModeChanged(it)) },
+                    flat = true
+                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                OptionMenuField(
+                    label = stringResource(R.string.field_ui_language),
+                    selected = state.form.appLanguage,
+                    options = AppLanguage.entries,
+                    optionLabel = { it.label },
+                    optionDescription = { languageDescriptions[it].orEmpty() },
+                    onSelect = { onIntent(SettingsIntent.AppLanguageChanged(it)) },
+                    flat = true
+                )
+            }
         }
 
         Text(
@@ -236,16 +290,22 @@ private fun SettingsRoot(state: SettingsUiState, onIntent: (SettingsIntent) -> U
             fontSize = 11.sp,
             lineHeight = 17.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+            modifier = Modifier.padding(top = 2.dp, start = 16.dp, end = 8.dp)
         )
     }
 }
 
+/** 设置卡片：统一的圆角、底色，内容直接当 ColumnScope 写。 */
 @Composable
-private fun SettingsGroup(content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column { content() }
-    }
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        content = content
+    )
 }
 
 @Composable
@@ -253,8 +313,10 @@ private fun GroupLabel(text: String) {
     Text(
         text,
         fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+        modifier = Modifier.padding(start = 16.dp, top = 6.dp)
     )
 }
 
@@ -269,7 +331,21 @@ private fun SettingsRow(
         onClick = onClick,
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            // 图标垫一个色调圆底，行与行之间靠这枚「色点」区分，不再是一排灰图标
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         },
         trailingContent = {
             Icon(
@@ -281,12 +357,13 @@ private fun SettingsRow(
         supportingContent = {
             Text(
                 subtitle,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2
             )
         },
-        content = { Text(title, fontSize = 15.sp) }
+        content = { Text(title, style = MaterialTheme.typography.titleMedium) }
     )
 }
 
@@ -294,289 +371,360 @@ private fun SettingsRow(
 
 @Composable
 private fun ParserSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) {
-    SectionHint("这些是新建任务时的默认值；导入面板里可以临时改，不会回写到这里。")
+    SectionHint(stringResource(R.string.parser_hint))
 
-    OptionMenuField(
-        label = "解析后端",
-        selected = state.form.parserKind,
-        options = ParserKind.entries,
-        optionLabel = { it.label },
-        optionDescription = { kind ->
-            when (kind) {
-                ParserKind.AUTO -> "有 Token 走精准（服务端 ≤200MB），否则轻量（≤10MB，无图片）"
-                ParserKind.PRECISION -> "MinerU 精准解析，返回 Markdown + 图片，本地不限制文件大小"
-                ParserKind.LITE -> "免 Token，仅 Markdown，服务端限 ≤10MB / ≤20 页"
-            }
-        },
-        onSelect = { onIntent(SettingsIntent.ParserKindChanged(it)) }
+    // optionDescription 是普通 lambda（非组合上下文），字符串先在组合期取好
+    val parserDescriptions = mapOf(
+        ParserKind.AUTO to stringResource(R.string.desc_parser_auto),
+        ParserKind.PRECISION to stringResource(R.string.desc_parser_precision),
+        ParserKind.LITE to stringResource(R.string.desc_parser_lite)
     )
+    SettingsGroup {
+        Column(Modifier.padding(vertical = 4.dp)) {
+            OptionMenuField(
+                label = stringResource(R.string.field_parser_backend),
+                selected = state.form.parserKind,
+                options = ParserKind.entries,
+                optionLabel = { it.label },
+                optionDescription = { parserDescriptions[it].orEmpty() },
+                onSelect = { onIntent(SettingsIntent.ParserKindChanged(it)) },
+                flat = true
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            OptionMenuField(
+                label = stringResource(R.string.field_download_mode),
+                selected = state.form.downloadMode,
+                options = DownloadMode.entries,
+                optionLabel = { it.label },
+                optionDescription = { it.description },
+                onSelect = { onIntent(SettingsIntent.DownloadModeChanged(it)) },
+                flat = true
+            )
+            Text(
+                stringResource(R.string.download_mode_note),
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
+            )
+        }
+    }
 
-    OptionMenuField(
-        label = "结果下载方式",
-        selected = state.form.downloadMode,
-        options = DownloadMode.entries,
-        optionLabel = { it.label },
-        optionDescription = { it.description },
-        onSelect = { onIntent(SettingsIntent.DownloadModeChanged(it)) }
+    val modelDescriptions = mapOf(
+        MineruModel.VLM to stringResource(R.string.options_model_vlm),
+        MineruModel.PIPELINE to stringResource(R.string.options_model_pipeline),
+        MineruModel.HTML to stringResource(R.string.options_model_html)
     )
-    Text(
-        "两种方式都只影响结果包的传输：解析完成后统一把正文与图片存到「下载/Assey/<标题>/」，" +
-            "中间产物会删掉。系统下载在半途被杀后也能继续。",
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    SettingsGroup {
+        Column(Modifier.padding(vertical = 4.dp)) {
+            OptionMenuField(
+                label = stringResource(R.string.field_default_model),
+                selected = state.form.defaultModel,
+                options = MineruModel.entries,
+                optionLabel = { it.label },
+                optionDescription = { modelDescriptions[it].orEmpty() },
+                onSelect = { onIntent(SettingsIntent.DefaultModelChanged(it)) },
+                supporting = stringResource(R.string.default_model_support),
+                flat = true
+            )
+            OutlinedTextField(
+                value = state.form.language,
+                onValueChange = { onIntent(SettingsIntent.LanguageChanged(it)) },
+                label = { Text(stringResource(R.string.field_language)) },
+                placeholder = { Text("ch / en") },
+                singleLine = true,
+                supportingText = { Text(stringResource(R.string.language_support)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
+    }
 
-    HorizontalDivider(Modifier.padding(vertical = 4.dp))
-
-    OptionMenuField(
-        label = "默认模型",
-        selected = state.form.defaultModel,
-        options = MineruModel.entries,
-        optionLabel = { it.label },
-        optionDescription = { model ->
-            when (model) {
-                MineruModel.VLM -> "多模态大模型，公式与版式还原更好（官方默认）"
-                MineruModel.PIPELINE -> "传统管线，兼容性最好，输出结构最稳定"
-                MineruModel.HTML -> "面向网页 / HTML 类文档"
-            }
-        },
-        onSelect = { onIntent(SettingsIntent.DefaultModelChanged(it)) },
-        supporting = "只影响新建任务，已有任务保持不变"
-    )
-
-    OutlinedTextField(
-        value = state.form.language,
-        onValueChange = { onIntent(SettingsIntent.LanguageChanged(it)) },
-        label = { Text("默认语言") },
-        placeholder = { Text("ch / en") },
-        singleLine = true,
-        supportingText = { Text("留空按 ch 处理") },
-        modifier = Modifier.fillMaxWidth()
-    )
-
-    SwitchLine(
-        title = "OCR",
-        description = "扫描件才需要开启",
-        checked = state.form.isOcr,
-        onCheckedChange = { onIntent(SettingsIntent.OcrChanged(it)) }
-    )
-    SwitchLine(
-        title = "公式识别",
-        description = "保留 LaTeX 公式",
-        checked = state.form.enableFormula,
-        onCheckedChange = { onIntent(SettingsIntent.FormulaChanged(it)) }
-    )
-    SwitchLine(
-        title = "表格识别",
-        description = "保留 Markdown 表格",
-        checked = state.form.enableTable,
-        onCheckedChange = { onIntent(SettingsIntent.TableChanged(it)) }
-    )
-
-    HorizontalDivider(Modifier.padding(vertical = 4.dp))
-
-    SwitchLine(
-        title = "解析完成后自动翻译",
-        description = "关闭后仍可在结果页手动翻译",
-        checked = state.form.autoTranslate,
-        onCheckedChange = { onIntent(SettingsIntent.AutoTranslateChanged(it)) }
-    )
+    SettingsGroup {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            SwitchLine(
+                title = "OCR",
+                description = stringResource(R.string.settings_ocr_desc),
+                checked = state.form.isOcr,
+                onCheckedChange = { onIntent(SettingsIntent.OcrChanged(it)) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            SwitchLine(
+                title = stringResource(R.string.options_formula),
+                description = stringResource(R.string.options_formula_desc),
+                checked = state.form.enableFormula,
+                onCheckedChange = { onIntent(SettingsIntent.FormulaChanged(it)) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            SwitchLine(
+                title = stringResource(R.string.options_table),
+                description = stringResource(R.string.options_table_desc),
+                checked = state.form.enableTable,
+                onCheckedChange = { onIntent(SettingsIntent.TableChanged(it)) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            HorizontalDivider(
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                thickness = 0.5.dp
+            )
+            SwitchLine(
+                title = stringResource(R.string.auto_translate),
+                description = stringResource(R.string.auto_translate_desc),
+                checked = state.form.autoTranslate,
+                onCheckedChange = { onIntent(SettingsIntent.AutoTranslateChanged(it)) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+        }
+    }
 }
 
 @Composable
 private fun TokenSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) {
-    SectionHint("精准解析需要 Token；不填也能用，只是会走免 Token 的轻量解析（无图片）。")
-    TokenField(
-        value = state.form.mineruToken,
-        visible = state.secrets.mineruToken,
-        hint = state.tokenHint,
-        testing = state.probe.isRunningFor(ProbeTarget.TOKEN),
-        enabled = !state.saving,
-        canTest = state.canTestToken,
-        onValueChange = { onIntent(SettingsIntent.TokenChanged(it)) },
-        onToggleVisibility = { onIntent(SettingsIntent.ToggleSecret(SecretField.MINERU_TOKEN)) },
-        onTest = { onIntent(SettingsIntent.TestToken) }
-    )
-    Text(
-        "Token 在 mineru.net/apiManage 创建；输入框右侧的按钮可以先测一下再保存。",
-        fontSize = 11.sp,
-        lineHeight = 16.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
+    SectionHint(stringResource(R.string.token_section_hint))
+    SettingsGroup {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            TokenField(
+                value = state.form.mineruToken,
+                visible = state.secrets.mineruToken,
+                hint = state.tokenHint,
+                testing = state.probe.isRunningFor(ProbeTarget.TOKEN),
+                enabled = !state.saving,
+                canTest = state.canTestToken,
+                onValueChange = { onIntent(SettingsIntent.TokenChanged(it)) },
+                onToggleVisibility = { onIntent(SettingsIntent.ToggleSecret(SecretField.MINERU_TOKEN)) },
+                onTest = { onIntent(SettingsIntent.TestToken) }
+            )
+            Text(
+                stringResource(R.string.token_create_note),
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @Composable
 private fun TranslatorSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) {
     val testing = state.probe.isRunningFor(ProbeTarget.TRANSLATOR)
-    SectionHint("选服务商自动填端点；也可以指向任意 OpenAI 兼容端点。")
+    SectionHint(stringResource(R.string.translator_hint))
 
-    OptionMenuField(
-        label = "服务商",
-        selected = state.translatorProvider,
-        options = ModelProvider.translatorChoices,
-        optionLabel = { it.label },
-        optionDescription = { it.note },
-        onSelect = { onIntent(SettingsIntent.TranslatorProviderChanged(it)) },
-        enabled = !state.saving,
-        supporting = "换服务商会把端点与模型一起换成推荐值，下面仍可手改"
-    )
-    OutlinedTextField(
-        value = state.form.translatorBaseUrl,
-        onValueChange = { onIntent(SettingsIntent.TranslatorBaseUrlChanged(it)) },
-        label = { Text("Base URL") },
-        placeholder = { Text("https://api.deepseek.com/v1") },
-        singleLine = true,
-        enabled = !state.saving,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-        supportingText = { Text("要填到 /v1：实际请求是「这个地址 + /chat/completions」") },
-        modifier = Modifier.fillMaxWidth()
-    )
-    ModelMenuField(
-        label = "模型",
-        value = state.form.translatorModel,
-        options = state.translatorModels,
-        placeholder = "deepseek-chat",
-        enabled = !state.saving,
-        supporting = if (state.translatorModels.isEmpty()) {
-            "手填模型名；先选一个服务商就有候选可选"
-        } else {
-            "可从候选里选，也可以直接改；模型名写错会报错"
-        },
-        onValueChange = { onIntent(SettingsIntent.TranslatorModelChanged(it)) }
-    )
-    SecretField(
-        value = state.form.translatorApiKey,
-        visible = state.secrets.translatorKey,
-        label = "API Key（可留空）",
-        placeholder = "sk-…",
-        supporting = "端点不需要鉴权时留空（本地 vLLM / Ollama）",
-        enabled = !state.saving,
-        onValueChange = { onIntent(SettingsIntent.TranslatorApiKeyChanged(it)) },
-        onToggleVisibility = { onIntent(SettingsIntent.ToggleSecret(SecretField.TRANSLATOR_KEY)) }
-    )
-    OutlinedButton(
-        onClick = { onIntent(SettingsIntent.TestTranslator) },
-        enabled = state.canTestTranslator
-    ) {
-        if (testing) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
+    SettingsGroup {
+        Column(
+            Modifier.padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OptionMenuField(
+                label = stringResource(R.string.field_provider),
+                selected = state.translatorProvider,
+                options = ModelProvider.translatorChoices,
+                optionLabel = { it.label },
+                optionDescription = { it.note },
+                onSelect = { onIntent(SettingsIntent.TranslatorProviderChanged(it)) },
+                enabled = !state.saving,
+                supporting = stringResource(R.string.provider_switch_note),
+                flat = true
+            )
+            OutlinedTextField(
+                value = state.form.translatorBaseUrl,
+                onValueChange = { onIntent(SettingsIntent.TranslatorBaseUrlChanged(it)) },
+                label = { Text("Base URL") },
+                placeholder = { Text("https://api.deepseek.com/v1") },
+                singleLine = true,
+                enabled = !state.saving,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                supportingText = { Text(stringResource(R.string.base_url_support)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
+            ModelMenuField(
+                label = stringResource(R.string.field_model),
+                value = state.form.translatorModel,
+                options = state.translatorModels,
+                placeholder = "deepseek-chat",
+                enabled = !state.saving,
+                supporting = if (state.translatorModels.isEmpty()) {
+                    stringResource(R.string.model_support_manual)
+                } else {
+                    stringResource(R.string.model_support_list)
+                },
+                onValueChange = { onIntent(SettingsIntent.TranslatorModelChanged(it)) },
+                flat = true
+            )
+            SecretField(
+                value = state.form.translatorApiKey,
+                visible = state.secrets.translatorKey,
+                label = stringResource(R.string.field_api_key),
+                placeholder = "sk-…",
+                supporting = stringResource(R.string.api_key_support_optional),
+                enabled = !state.saving,
+                onValueChange = { onIntent(SettingsIntent.TranslatorApiKeyChanged(it)) },
+                onToggleVisibility = { onIntent(SettingsIntent.ToggleSecret(SecretField.TRANSLATOR_KEY)) },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            OutlinedButton(
+                onClick = { onIntent(SettingsIntent.TestTranslator) },
+                enabled = state.canTestTranslator,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp)
+            ) {
+                if (testing) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(stringResource(R.string.action_test_translator))
+            }
         }
-        Text("测试翻译服务")
     }
 }
 
 @Composable
 private fun ChatSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) {
     val testing = state.probe.isRunningFor(ProbeTarget.CHAT)
-    SectionHint("OpenAI 兼容或 Anthropic Messages；Key 留空则复用翻译 Key。")
+    SectionHint(stringResource(R.string.chat_section_hint))
 
-    OptionMenuField(
-        label = "服务商",
-        selected = state.chatProvider,
-        options = ModelProvider.chatChoices,
-        optionLabel = { it.label },
-        optionDescription = { it.note },
-        onSelect = { onIntent(SettingsIntent.ChatProviderChanged(it)) },
-        enabled = !state.saving,
-        supporting = when {
-            !state.chatFollowsTranslator -> "换服务商会把端点、模型与协议一起换成推荐值"
-            state.translatorProvider == ModelProvider.CUSTOM ->
-                "Base URL 留空则跟随翻译服务（翻译还没配）；选服务商可以在这里单独配一套"
+    SettingsGroup {
+        Column(
+            Modifier.padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OptionMenuField(
+                label = stringResource(R.string.field_provider),
+                selected = state.chatProvider,
+                options = ModelProvider.chatChoices,
+                optionLabel = { it.label },
+                optionDescription = { it.note },
+                onSelect = { onIntent(SettingsIntent.ChatProviderChanged(it)) },
+                enabled = !state.saving,
+                supporting = when {
+                    !state.chatFollowsTranslator -> stringResource(R.string.chat_provider_note_switch)
+                    state.translatorProvider == ModelProvider.CUSTOM ->
+                        stringResource(R.string.chat_provider_note_custom)
 
-            else -> "Base URL 留空，当前跟翻译服务一致（${state.translatorProvider.label}）"
-        }
-    )
-    OutlinedTextField(
-        value = state.form.chatBaseUrl,
-        onValueChange = { onIntent(SettingsIntent.ChatBaseUrlChanged(it)) },
-        label = { Text("Base URL") },
-        placeholder = { Text("留空则跟随翻译服务") },
-        singleLine = true,
-        enabled = !state.saving,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-        supportingText = {
-            Text(
-                when (state.form.chatProtocol) {
-                    ChatProtocol.CHAT_COMPLETIONS -> "会拼上 /chat/completions；填到 /v1 为止即可"
-                    ChatProtocol.RESPONSES -> "会拼上 /responses；同样填到 /v1 为止"
-                    ChatProtocol.ANTHROPIC -> "会拼上 /v1/messages（填到 /v1 或根地址都行）"
-                    ChatProtocol.AUTO -> "按地址猜协议：含 anthropic / claude 走 Messages，其余走 Chat Completions"
-                }
+                    else -> stringResource(
+                        R.string.chat_provider_note_follow,
+                        state.translatorProvider.label
+                    )
+                },
+                flat = true
             )
-        },
-        modifier = Modifier.fillMaxWidth()
-    )
-    OptionMenuField(
-        label = "协议",
-        selected = state.form.chatProtocol,
-        options = ChatProtocol.entries,
-        optionLabel = { it.label },
-        optionDescription = { protocol ->
-            when (protocol) {
-                ChatProtocol.AUTO -> "按地址猜：含 anthropic / claude 走 Messages，其余走 Chat Completions"
-                ChatProtocol.CHAT_COMPLETIONS -> "POST /chat/completions，兼容面最广"
-                ChatProtocol.RESPONSES -> "POST /responses，OpenAI 新版接口"
-                ChatProtocol.ANTHROPIC -> "POST /v1/messages，x-api-key 鉴权"
+            OutlinedTextField(
+                value = state.form.chatBaseUrl,
+                onValueChange = { onIntent(SettingsIntent.ChatBaseUrlChanged(it)) },
+                label = { Text("Base URL") },
+                placeholder = { Text(stringResource(R.string.chat_base_url_placeholder)) },
+                singleLine = true,
+                enabled = !state.saving,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                supportingText = {
+                    Text(
+                        when (state.form.chatProtocol) {
+                            ChatProtocol.CHAT_COMPLETIONS -> stringResource(R.string.chat_url_support_chat)
+                            ChatProtocol.RESPONSES -> stringResource(R.string.chat_url_support_responses)
+                            ChatProtocol.ANTHROPIC -> stringResource(R.string.chat_url_support_anthropic)
+                            ChatProtocol.AUTO -> stringResource(R.string.chat_url_support_auto)
+                        }
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
+            val protocolDescriptions = mapOf(
+                ChatProtocol.AUTO to stringResource(R.string.desc_protocol_auto),
+                ChatProtocol.CHAT_COMPLETIONS to stringResource(R.string.desc_protocol_chat_completions),
+                ChatProtocol.RESPONSES to stringResource(R.string.desc_protocol_responses),
+                ChatProtocol.ANTHROPIC to stringResource(R.string.desc_protocol_anthropic)
+            )
+            OptionMenuField(
+                label = stringResource(R.string.field_protocol),
+                selected = state.form.chatProtocol,
+                options = ChatProtocol.entries,
+                optionLabel = { it.label },
+                optionDescription = { protocolDescriptions[it].orEmpty() },
+                onSelect = { onIntent(SettingsIntent.ChatProtocolChanged(it)) },
+                enabled = !state.saving,
+                flat = true
+            )
+            ModelMenuField(
+                label = stringResource(R.string.field_model),
+                value = state.form.chatModel,
+                options = state.chatModels,
+                placeholder = "claude-sonnet-4-5",
+                enabled = !state.saving,
+                supporting = if (state.fetchedChatModels.isEmpty()) {
+                    stringResource(R.string.chat_model_support_no_fetch)
+                } else {
+                    stringResource(R.string.chat_model_support_fetched, state.fetchedChatModels.size)
+                },
+                onValueChange = { onIntent(SettingsIntent.ChatModelChanged(it)) },
+                flat = true
+            )
+            OutlinedButton(
+                onClick = { onIntent(SettingsIntent.FetchChatModels) },
+                enabled = state.canFetchChatModels,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp)
+            ) {
+                if (state.fetchingChatModels) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(stringResource(R.string.action_fetch_models))
             }
-        },
-        onSelect = { onIntent(SettingsIntent.ChatProtocolChanged(it)) },
-        enabled = !state.saving
-    )
-    ModelMenuField(
-        label = "模型",
-        value = state.form.chatModel,
-        options = state.chatModels,
-        placeholder = "claude-sonnet-4-5",
-        enabled = !state.saving,
-        supporting = if (state.fetchedChatModels.isEmpty()) {
-            "由端点决定，可以和翻译服务的模型不同；也可以直接从端点读"
-        } else {
-            "已从端点读到 ${state.fetchedChatModels.size} 个模型，点右侧箭头选择"
-        },
-        onValueChange = { onIntent(SettingsIntent.ChatModelChanged(it)) }
-    )
-    OutlinedButton(
-        onClick = { onIntent(SettingsIntent.FetchChatModels) },
-        enabled = state.canFetchChatModels
-    ) {
-        if (state.fetchingChatModels) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
         }
-        Text("读取模型列表")
     }
-    SecretField(
-        value = state.form.chatApiKey,
-        visible = state.secrets.chatKey,
-        label = "API Key（可留空）",
-        placeholder = "留空则复用翻译 Key",
-        supporting = "留空时使用翻译服务的 Key",
-        enabled = !state.saving,
-        onValueChange = { onIntent(SettingsIntent.ChatApiKeyChanged(it)) },
-        onToggleVisibility = { onIntent(SettingsIntent.ToggleSecret(SecretField.CHAT_KEY)) }
-    )
-    OutlinedTextField(
-        value = state.form.chatSystemPrompt,
-        onValueChange = { onIntent(SettingsIntent.ChatPromptChanged(it)) },
-        label = { Text("System Prompt") },
-        placeholder = { Text("留空则不发 system 消息") },
-        minLines = 3,
-        maxLines = 6,
-        enabled = !state.saving,
-        supportingText = { Text("每次请求都会带上；改完下一条消息就生效") },
-        modifier = Modifier.fillMaxWidth()
-    )
-    OutlinedButton(
-        onClick = { onIntent(SettingsIntent.TestChat) },
-        enabled = state.canTestChat
-    ) {
-        if (testing) {
-            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
+
+    SettingsGroup {
+        Column(
+            Modifier.padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SecretField(
+                value = state.form.chatApiKey,
+                visible = state.secrets.chatKey,
+                label = stringResource(R.string.field_api_key),
+                placeholder = stringResource(R.string.chat_key_placeholder),
+                supporting = stringResource(R.string.chat_key_support),
+                enabled = !state.saving,
+                onValueChange = { onIntent(SettingsIntent.ChatApiKeyChanged(it)) },
+                onToggleVisibility = { onIntent(SettingsIntent.ToggleSecret(SecretField.CHAT_KEY)) },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            OutlinedTextField(
+                value = state.form.chatSystemPrompt,
+                onValueChange = { onIntent(SettingsIntent.ChatPromptChanged(it)) },
+                label = { Text("System Prompt") },
+                placeholder = { Text(stringResource(R.string.system_prompt_placeholder)) },
+                minLines = 3,
+                maxLines = 6,
+                enabled = !state.saving,
+                supportingText = { Text(stringResource(R.string.system_prompt_support)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
+            OutlinedButton(
+                onClick = { onIntent(SettingsIntent.TestChat) },
+                enabled = state.canTestChat,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 12.dp)
+            ) {
+                if (testing) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(stringResource(R.string.action_test_chat))
+            }
         }
-        Text("测试对话服务")
     }
 }
 
@@ -604,12 +752,12 @@ private fun ProbeCard(probe: SettingsProbe, onDismiss: () -> Unit) {
             ) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("正在测试${probe.target.label}…", fontSize = 12.sp)
+                Text(stringResource(R.string.probe_running, probe.target.label), fontSize = 12.sp)
             }
         }
 
         is SettingsProbe.Success -> ResultCard(
-            title = "${probe.target.label}检查通过",
+            title = stringResource(R.string.probe_success_title, probe.target.label),
             message = probe.message,
             container = MaterialTheme.colorScheme.primaryContainer,
             content = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -617,7 +765,7 @@ private fun ProbeCard(probe: SettingsProbe, onDismiss: () -> Unit) {
         )
 
         is SettingsProbe.Failure -> ResultCard(
-            title = "${probe.target.label}检查未通过",
+            title = stringResource(R.string.probe_failure_title, probe.target.label),
             message = probe.message,
             container = MaterialTheme.colorScheme.errorContainer,
             content = MaterialTheme.colorScheme.onErrorContainer,
@@ -642,7 +790,7 @@ private fun ResultCard(
             Text(title, fontSize = 13.sp, color = content)
             Spacer(Modifier.height(4.dp))
             Text(message, fontSize = 12.sp, lineHeight = 18.sp, color = content)
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         }
     }
 }
@@ -663,9 +811,9 @@ private fun SaveBar(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) 
             if (state.saving) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("保存中…")
+                Text(stringResource(R.string.saving))
             } else {
-                Text(if (state.isDirty) "保存设置" else "已保存")
+                Text(if (state.isDirty) stringResource(R.string.action_save_settings) else stringResource(R.string.already_saved))
             }
         }
         if (state.isDirty) {
@@ -673,7 +821,7 @@ private fun SaveBar(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) 
             TextButton(
                 onClick = { onIntent(SettingsIntent.Revert) },
                 enabled = !state.saving
-            ) { Text("放弃修改") }
+            ) { Text(stringResource(R.string.action_discard)) }
         }
     }
 }
@@ -683,10 +831,11 @@ private fun SwitchLine(
     title: String,
     description: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        Modifier.fillMaxWidth(),
+        modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -714,6 +863,7 @@ private fun SecretField(
     enabled: Boolean,
     onValueChange: (String) -> Unit,
     onToggleVisibility: () -> Unit,
+    modifier: Modifier = Modifier,
     placeholder: String? = null
 ) {
     val placeholderContent: (@Composable () -> Unit)? =
@@ -730,7 +880,7 @@ private fun SecretField(
         else PasswordVisualTransformation(),
         trailingIcon = { SecretToggle(visible, onToggleVisibility) },
         supportingText = { Text(supporting) },
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     )
 }
 
@@ -739,7 +889,7 @@ private fun SecretToggle(visible: Boolean, onToggle: () -> Unit) {
     IconButton(onClick = onToggle) {
         Icon(
             if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-            contentDescription = if (visible) "隐藏" else "显示"
+            contentDescription = if (visible) stringResource(R.string.cd_hide) else stringResource(R.string.cd_show)
         )
     }
 }

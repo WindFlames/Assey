@@ -1,6 +1,7 @@
 package io.savant.assey
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -11,12 +12,23 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStore
+import com.funny.data_saver.core.LocalDataSaver
+import com.funny.data_saver.core.DataSaverPreferences
+import com.funny.data_saver_data_store.DataSaverDataStorePreferences
 import dagger.hilt.android.AndroidEntryPoint
+import io.savant.assey.domain.ThemeMode
 import io.savant.assey.ui.AppViewModel
 import io.savant.assey.ui.AsseyRoot
 import io.savant.assey.ui.theme.AsseyTheme
-
+val Context.dataStore : DataStore<Preferences> by preferencesDataStore("dataStore")
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
@@ -32,10 +44,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
+        val dataSaverDataStorePreferences = DataSaverDataStorePreferences(applicationContext.dataStore)
         setContent {
-            AsseyTheme {
-                AsseyRoot(viewModel)
+            // 主题档位来自设置：SettingsStore 冷启动是同步读的，首帧拿到的就是已保存的值
+            val settings by viewModel.settings.collectAsState()
+            val darkTheme = when (settings.themeMode) {
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+            }
+            AsseyTheme(darkTheme = darkTheme) {
+                CompositionLocalProvider(LocalDataSaver provides dataSaverDataStorePreferences){
+                    AsseyRoot(viewModel)
+                }
+
             }
         }
 
@@ -80,12 +102,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun getStream(intent: Intent): Uri? {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        }
+        return    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+
     }
 
     private fun askNotificationPermission() {

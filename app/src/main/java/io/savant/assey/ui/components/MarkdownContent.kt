@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -33,6 +34,7 @@ import com.hrm.markdown.renderer.MarkdownTypography
 import com.hrm.markdown.runtime.MarkdownPluginRegistrar
 import java.io.File
 import java.net.URLDecoder
+import io.savant.assey.R
 
 /**
  * Markdown 渲染统一出口，底层是 huarangmeng 的 KMP Markdown 引擎
@@ -143,7 +145,7 @@ private class MarkdownImagePlugin(private val assetsDir: File?) : MarkdownDirect
 private fun MarkdownImage(data: MarkdownImageData, modifier: Modifier, assetsDir: File?) {
     val model = remember(data.url, assetsDir) { imageModel(data.url, assetsDir) }
     if (model == null) {
-        ImagePlaceholder(data.altText.ifBlank { data.title.orEmpty() }, "图片路径无效")
+        ImagePlaceholder(data.altText.ifBlank { data.title.orEmpty() }, stringResource(R.string.image_invalid_path))
         return
     }
     SubcomposeAsyncImage(
@@ -162,7 +164,7 @@ private fun MarkdownImage(data: MarkdownImageData, modifier: Modifier, assetsDir
             }
         },
         error = {
-            ImagePlaceholder(data.altText.ifBlank { data.title.orEmpty() }, "图片加载失败")
+            ImagePlaceholder(data.altText.ifBlank { data.title.orEmpty() }, stringResource(R.string.image_load_failed))
         }
     )
 }
@@ -177,7 +179,7 @@ private fun ImagePlaceholder(caption: String, reason: String) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            caption.ifBlank { "图片" },
+            caption.ifBlank { stringResource(R.string.image_caption) },
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

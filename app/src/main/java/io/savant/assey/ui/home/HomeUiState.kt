@@ -132,8 +132,6 @@ sealed interface HomeIntent {
     data object SubmitUrl : HomeIntent
 
     data class OpenTask(val id: String) : HomeIntent
-    data object OpenChat : HomeIntent
-    data object OpenSettings : HomeIntent
 
     // 任务卡片：长按操作表 / 滑动删除 / 重命名
     data class ShowActions(val taskId: String) : HomeIntent

@@ -1,7 +1,9 @@
 package io.savant.assey.domain
 
+import io.savant.assey.core.nowMillis
 import kotlinx.serialization.Serializable
 import java.io.File
+import kotlin.time.Instant
 
 /** 解析后端选择。 */
 enum class ParserKind(val label: String) {
@@ -176,8 +178,11 @@ data class TaskRecord(
     val supportsImages: Boolean = true,
     val warning: String? = null,
     val autoTranslate: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    // 时间戳仍按 epoch 毫秒落盘：老版本 tasks.json 就是这个形态，换成 ISO 字符串老文件就读不出来了
+    @Serializable(with = InstantEpochMillisSerializer::class)
+    val createdAt: Instant = nowMillis(),
+    @Serializable(with = InstantEpochMillisSerializer::class)
+    val updatedAt: Instant = nowMillis()
 ) {
     val isRunning: Boolean get() = status.isRunning
 
@@ -221,7 +226,11 @@ data class Settings(
     val chatProtocol: ChatProtocol = ChatProtocol.AUTO,
     /** 对话服务的 Key；留空则复用翻译服务的 Key。 */
     val chatApiKey: String = "",
-    val chatSystemPrompt: String = DEFAULT_CHAT_PROMPT
+    val chatSystemPrompt: String = DEFAULT_CHAT_PROMPT,
+    /** 界面主题档位：跟随系统或手动指定深浅色。 */
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** 界面语言档位：跟随系统或固定中英文。 */
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM
 ) {
     /** 翻译服务是否已配置：端点地址与模型名都填了才算。 */
     val translatorReady: Boolean

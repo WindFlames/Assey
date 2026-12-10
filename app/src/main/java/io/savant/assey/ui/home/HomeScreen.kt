@@ -26,8 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -35,14 +33,12 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,6 +69,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,12 +82,17 @@ import io.savant.assey.domain.ParserKind
 import io.savant.assey.domain.Settings
 import io.savant.assey.domain.TaskRecord
 import io.savant.assey.domain.TaskStatus
+import io.savant.assey.R
 import io.savant.assey.ui.AppViewModel
 import io.savant.assey.ui.components.OptionMenuField
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
+import kotlin.time.Instant
+import kotlin.time.toJavaInstant
 
 /**
  * 首页入口：把 AppViewModel 里的 UiState 与跨页数据接到纯界面上。
@@ -99,7 +101,11 @@ import java.util.Locale
  * 界面仍然只认一个 [HomeUiState] 和一个 `onIntent`。
  */
 @Composable
-fun HomeRoute(app: AppViewModel, snackbarHost: SnackbarHostState) {
+fun HomeRoute(
+    app: AppViewModel,
+    snackbarHost: SnackbarHostState,
+    bottomBar: @Composable () -> Unit
+) {
     val state by app.home.collectAsState()
     val tasks by app.tasks.collectAsState()
     val settings by app.settings.collectAsState()
@@ -109,7 +115,8 @@ fun HomeRoute(app: AppViewModel, snackbarHost: SnackbarHostState) {
         tasks = tasks,
         settings = settings,
         onIntent = app::onHomeIntent,
-        snackbarHost = snackbarHost
+        snackbarHost = snackbarHost,
+        bottomBar = bottomBar
     )
 }
 
@@ -120,7 +127,8 @@ fun HomeScreen(
     tasks: List<TaskRecord>,
     settings: Settings,
     onIntent: (HomeIntent) -> Unit,
-    snackbarHost: SnackbarHostState
+    snackbarHost: SnackbarHostState,
+    bottomBar: @Composable () -> Unit = {}
 ) {
     // 多选：一次挑好几份文档/图片，先落进待上传列表，由用户在列表里确认再开始
     val documentPicker = rememberLauncherForActivityResult(
@@ -139,40 +147,37 @@ fun HomeScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Assey", fontWeight = FontWeight.Bold)
+                        Row {
+                            Text("Assey", fontWeight = FontWeight.Bold)
+                            Spacer(
+                                Modifier
+                                    .size(8.dp)
+                                    .background(
+                                        if (!settings.mineruToken.isNullOrEmpty()) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.error,
+                                        CircleShape
+                                    )
+                            )
+                        }
                         Text(
-                            "文档 → Markdown → 中文",
+                            stringResource(R.string.home_subtitle),
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { onIntent(HomeIntent.OpenChat) }) {
-                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "对话")
-                    }
-                    IconButton(onClick = { onIntent(HomeIntent.OpenSettings) }) {
-                        Icon(Icons.Default.Settings, contentDescription = "设置")
                     }
                 }
             )
         },
         snackbarHost = { SnackbarHost(snackbarHost) },
-        floatingActionButton = {
-            FloatingActionButton(onClick = { onIntent(HomeIntent.OpenSheet) }) {
-                Icon(Icons.Default.Add, contentDescription = "导入文档")
-            }
-        }
+        bottomBar = bottomBar
     ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item { IntroCard(settings) }
-
             item {
                 Row(
                     Modifier
@@ -180,11 +185,11 @@ fun HomeScreen(
                         .padding(top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("任务记录", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.home_task_records), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.weight(1f))
                     if (tasks.isNotEmpty()) {
                         Text(
-                            "${tasks.size} 个",
+                            stringResource(R.string.home_task_count, tasks.size),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -242,18 +247,18 @@ fun HomeScreen(
     if (state.renaming) {
         AlertDialog(
             onDismissRequest = { onIntent(HomeIntent.CancelRename) },
-            title = { Text("重命名") },
+            title = { Text(stringResource(R.string.action_rename)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = state.renameDraft,
                         onValueChange = { onIntent(HomeIntent.RenameDraftChanged(it)) },
                         singleLine = true,
-                        label = { Text("名称") },
+                        label = { Text(stringResource(R.string.field_name)) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        "只改名字，不影响解析结果；已保存到「下载/Assey」的文件夹会一起改名。",
+                        stringResource(R.string.home_rename_hint),
                         fontSize = 11.sp,
                         lineHeight = 16.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -264,10 +269,10 @@ fun HomeScreen(
                 TextButton(
                     onClick = { onIntent(HomeIntent.ConfirmRename) },
                     enabled = state.canConfirmRename
-                ) { Text("保存") }
+                ) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { onIntent(HomeIntent.CancelRename) }) { Text("取消") }
+                TextButton(onClick = { onIntent(HomeIntent.CancelRename) }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
@@ -276,19 +281,22 @@ fun HomeScreen(
         val target = tasks.firstOrNull { it.id == deleteId }
         AlertDialog(
             onDismissRequest = { onIntent(HomeIntent.DismissDelete) },
-            title = { Text("删除这个任务？") },
+            title = { Text(stringResource(R.string.home_delete_task_title)) },
             text = {
                 Text(
-                    "「${target?.title ?: "该任务"}」的 Markdown、图片，以及「下载/Assey」里的那一份都会删掉，无法恢复。"
+                    stringResource(
+                        R.string.home_delete_task_message,
+                        target?.title ?: stringResource(R.string.task_default_title)
+                    )
                 )
             },
             confirmButton = {
                 TextButton(onClick = { onIntent(HomeIntent.ConfirmDelete) }) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { onIntent(HomeIntent.DismissDelete) }) { Text("取消") }
+                TextButton(onClick = { onIntent(HomeIntent.DismissDelete) }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
@@ -317,18 +325,18 @@ private fun TaskActionSheet(task: TaskRecord, onIntent: (HomeIntent) -> Unit) {
         ListItem(
             onClick = { onIntent(HomeIntent.StartRename) },
             leadingContent = { Icon(Icons.Default.Edit, contentDescription = null) },
-            supportingContent = { Text("已保存到下载目录的文件夹会一起改名") },
-            content = { Text("重命名") }
+            supportingContent = { Text(stringResource(R.string.home_rename_desc)) },
+            content = { Text(stringResource(R.string.action_rename)) }
         )
         ListItem(
             onClick = { onIntent(HomeIntent.RequestDelete(task.id)) },
             leadingContent = { Icon(Icons.Default.DeleteOutline, contentDescription = null) },
-            supportingContent = { Text("Markdown、图片与下载目录里的副本一并删除") },
+            supportingContent = { Text(stringResource(R.string.home_delete_desc)) },
             colors = ListItemDefaults.colors(
                 headlineColor = MaterialTheme.colorScheme.error,
                 leadingIconColor = MaterialTheme.colorScheme.error
             ),
-            content = { Text("删除任务与文件") }
+            content = { Text(stringResource(R.string.home_delete_files)) }
         )
         Spacer(Modifier.height(12.dp))
     }
@@ -343,61 +351,13 @@ private fun EmptyTasksCard() {
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("还没有任务", fontWeight = FontWeight.Medium)
+            Text(stringResource(R.string.home_empty_title), fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "点右下角的 + 选择文档或图片，也可以粘贴远程链接开始解析",
+                stringResource(R.string.home_empty_desc),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-    }
-}
-
-@Composable
-private fun IntroCard(settings: Settings) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                "解析、翻译、导出，一步到位",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "MinerU 解析公式/表格/插图，翻译走任意 OpenAI 兼容端点；" +
-                    "代码、公式、图片路径与 URL 会被完整保留。",
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val hasToken = settings.mineruToken.isNotBlank()
-                Spacer(
-                    Modifier
-                        .size(8.dp)
-                        .background(
-                            if (hasToken) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.error,
-                            CircleShape
-                        )
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    when {
-                        hasToken -> "精准解析已就绪（带图片）"
-                        settings.parserKind == ParserKind.LITE -> "轻量解析（无图片）"
-                        else -> "未配置 Token，自动使用轻量解析（≤10MB，无图片）"
-                    },
-                    fontSize = 11.sp
-                )
-            }
         }
     }
 }
@@ -421,12 +381,12 @@ private fun ImportSheet(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "导入文档",
+                stringResource(R.string.import_title),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                "PDF、Word、PPT 与图片都可以多选；选完先在下面的列表里确认，再一起排队解析。",
+                stringResource(R.string.import_desc),
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -437,16 +397,17 @@ private fun ImportSheet(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ImportSourceButton(
                 icon = Icons.Default.Description,
-                title = if (state.pending.isEmpty()) "选择文档" else "继续添加",
-                subtitle = "PDF / Word / PPT",
+                title = if (state.pending.isEmpty()) stringResource(R.string.import_pick_document)
+                else stringResource(R.string.import_pick_more),
+                subtitle = stringResource(R.string.import_pick_document_sub),
                 filled = true,
                 onClick = onPickDocument,
                 modifier = Modifier.weight(1f)
             )
             ImportSourceButton(
                 icon = Icons.Default.Image,
-                title = "选择图片",
-                subtitle = "扫描页 / 截图",
+                title = stringResource(R.string.import_pick_image),
+                subtitle = stringResource(R.string.import_pick_image_sub),
                 filled = false,
                 onClick = onPickImage,
                 modifier = Modifier.weight(1f)
@@ -465,7 +426,7 @@ private fun ImportSheet(
             OutlinedTextField(
                 value = state.url,
                 onValueChange = { onIntent(HomeIntent.UrlChanged(it)) },
-                label = { Text("远程文档链接") },
+                label = { Text(stringResource(R.string.import_url_label)) },
                 placeholder = { Text("https://arxiv.org/pdf/2401.00001") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -475,7 +436,7 @@ private fun ImportSheet(
                 onClick = { onIntent(HomeIntent.SubmitUrl) },
                 enabled = state.canSubmitUrl,
                 modifier = Modifier.height(56.dp)
-            ) { Text("解析") }
+            ) { Text(stringResource(R.string.action_parse)) }
         }
 
         OptionsSection(state, onIntent)
@@ -485,15 +446,15 @@ private fun ImportSheet(
                 append(
                     when {
                         settings.parserKind == ParserKind.LITE ->
-                            "当前后端：轻量解析，免 Token，服务端限单文件 ≤10MB / ≤20 页，不返回图片"
+                            stringResource(R.string.import_backend_lite)
 
                         settings.mineruToken.isNotBlank() ->
-                            "当前后端：MinerU 精准解析，服务端限单文件 ≤200MB / ≤600 页，带图片"
+                            stringResource(R.string.import_backend_precise)
 
-                        else -> "未配置 Token，将自动使用轻量解析（≤10MB，无图片）"
+                        else -> stringResource(R.string.import_backend_no_token)
                     }
                 )
-                append("。多个文件会按列表顺序逐个解析。")
+                append(stringResource(R.string.import_backend_suffix))
             },
             fontSize = 11.sp,
             lineHeight = 16.sp,
@@ -548,11 +509,11 @@ private fun PendingSection(state: HomeUiState, onIntent: (HomeIntent) -> Unit) {
     if (state.pending.isEmpty() && !state.resolvingFiles) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("待上传 ${state.pending.size}", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.import_pending_count, state.pending.size), style = MaterialTheme.typography.titleSmall)
             if (state.pendingProblemCount > 0) {
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    "${state.pendingProblemCount} 个有问题",
+                    stringResource(R.string.import_pending_problem, state.pendingProblemCount),
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -561,7 +522,7 @@ private fun PendingSection(state: HomeUiState, onIntent: (HomeIntent) -> Unit) {
             TextButton(
                 onClick = { onIntent(HomeIntent.ClearPending) },
                 enabled = state.pending.isNotEmpty()
-            ) { Text("清空") }
+            ) { Text(stringResource(R.string.action_clear)) }
         }
 
         Surface(
@@ -589,7 +550,7 @@ private fun PendingSection(state: HomeUiState, onIntent: (HomeIntent) -> Unit) {
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "正在读取文件信息…",
+                            stringResource(R.string.import_reading),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -604,8 +565,8 @@ private fun PendingSection(state: HomeUiState, onIntent: (HomeIntent) -> Unit) {
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                if (state.readyPending.isEmpty()) "没有可上传的文件"
-                else "开始解析 ${state.readyPending.size} 个"
+                if (state.readyPending.isEmpty()) stringResource(R.string.import_start_disabled)
+                else stringResource(R.string.import_start_count, state.readyPending.size)
             )
         }
     }
@@ -655,7 +616,7 @@ private fun PendingRow(file: PendingFile, onRemove: () -> Unit) {
         IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
             Icon(
                 Icons.Default.Close,
-                contentDescription = "从列表移除",
+                contentDescription = stringResource(R.string.cd_remove_pending),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)
             )
@@ -680,7 +641,7 @@ private fun OptionsSection(state: HomeUiState, onIntent: (HomeIntent) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("解析选项", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.options_title), style = MaterialTheme.typography.titleSmall)
                     Text(
                         state.options.summary,
                         fontSize = 11.sp,
@@ -689,51 +650,52 @@ private fun OptionsSection(state: HomeUiState, onIntent: (HomeIntent) -> Unit) {
                 }
                 Icon(
                     if (state.advancedOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (state.advancedOpen) "收起" else "展开"
+                    contentDescription = if (state.advancedOpen) stringResource(R.string.cd_collapse)
+                    else stringResource(R.string.cd_expand)
                 )
             }
         }
 
         AnimatedVisibility(visible = state.advancedOpen) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // optionDescription 是普通 lambda（非组合上下文），字符串先在组合期取好
+                val modelDescriptions = mapOf(
+                    MineruModel.VLM to stringResource(R.string.options_model_vlm),
+                    MineruModel.PIPELINE to stringResource(R.string.options_model_pipeline),
+                    MineruModel.HTML to stringResource(R.string.options_model_html)
+                )
                 OptionMenuField(
-                    label = "解析模型",
+                    label = stringResource(R.string.options_model),
                     selected = state.options.model,
                     options = MineruModel.entries,
                     optionLabel = { it.label },
-                    optionDescription = { model ->
-                        when (model) {
-                            MineruModel.VLM -> "多模态大模型，公式与版式还原更好（官方默认）"
-                            MineruModel.PIPELINE -> "传统管线，兼容性最好，输出结构最稳定"
-                            MineruModel.HTML -> "面向网页 / HTML 类文档"
-                        }
-                    },
+                    optionDescription = { modelDescriptions[it].orEmpty() },
                     onSelect = { onIntent(HomeIntent.ModelChanged(it)) }
                 )
                 OutlinedTextField(
                     value = state.options.pageRanges,
                     onValueChange = { onIntent(HomeIntent.PageRangesChanged(it)) },
-                    label = { Text("页码范围（可选）") },
-                    placeholder = { Text("1-10 或 2,4-6") },
+                    label = { Text(stringResource(R.string.options_page_ranges)) },
+                    placeholder = { Text(stringResource(R.string.options_page_ranges_hint)) },
                     singleLine = true,
-                    supportingText = { Text("留空解析全文") },
+                    supportingText = { Text(stringResource(R.string.options_page_ranges_support)) },
                     modifier = Modifier.fillMaxWidth()
                 )
                 SwitchRow(
-                    title = "OCR 识别",
-                    description = "电子版论文通常不需要开启",
+                    title = stringResource(R.string.options_ocr),
+                    description = stringResource(R.string.options_ocr_desc),
                     checked = state.options.isOcr,
                     onCheckedChange = { onIntent(HomeIntent.OcrChanged(it)) }
                 )
                 SwitchRow(
-                    title = "公式识别",
-                    description = "保留 LaTeX 公式",
+                    title = stringResource(R.string.options_formula),
+                    description = stringResource(R.string.options_formula_desc),
                     checked = state.options.enableFormula,
                     onCheckedChange = { onIntent(HomeIntent.FormulaChanged(it)) }
                 )
                 SwitchRow(
-                    title = "表格识别",
-                    description = "保留 Markdown 表格",
+                    title = stringResource(R.string.options_table),
+                    description = stringResource(R.string.options_table_desc),
                     checked = state.options.enableTable,
                     onCheckedChange = { onIntent(HomeIntent.TableChanged(it)) }
                 )
@@ -793,7 +755,10 @@ private fun TaskRow(
             Row(
                 Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.errorContainer, MaterialTheme.shapes.medium)
+                    .background(
+                        MaterialTheme.colorScheme.errorContainer,
+                        MaterialTheme.shapes.medium
+                    )
                     .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
@@ -805,7 +770,7 @@ private fun TaskRow(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "删除",
+                    stringResource(R.string.action_delete),
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
@@ -866,7 +831,7 @@ private fun TaskCard(task: TaskRecord, onClick: () -> Unit, onLongClick: () -> U
                 buildString {
                     append(formatTime(task.createdAt))
                     append(" · ")
-                    append(task.backendName ?: "等待选择后端")
+                    append(task.backendName ?: stringResource(R.string.task_no_backend))
                     if (task.status == TaskStatus.DONE && task.sizeBytes > 0) {
                         append(" · ")
                         append(FileIntake.formatSize(task.sizeBytes))
@@ -880,6 +845,7 @@ private fun TaskCard(task: TaskRecord, onClick: () -> Unit, onLongClick: () -> U
 }
 
 /** 卡片第二行：与状态徽标不重复、且确实有信息量时才有内容。 */
+@Composable
 private fun taskSubtitle(task: TaskRecord): String? = when {
     task.status == TaskStatus.FAILED -> task.errorMessage?.takeIf { it.isNotBlank() }
 
@@ -889,10 +855,10 @@ private fun taskSubtitle(task: TaskRecord): String? = when {
     task.isRunning -> task.stageLabel.takeIf { it.isNotBlank() }
 
     task.status == TaskStatus.DONE -> buildString {
-        if (task.pagesTotal > 0) append("${task.pagesTotal} 页")
+        if (task.pagesTotal > 0) append(stringResource(R.string.task_pages, task.pagesTotal))
         if (task.translatedPath != null) {
             if (isNotEmpty()) append(" · ")
-            append("含中文译文")
+            append(stringResource(R.string.task_has_translation))
         }
     }.takeIf { it.isNotBlank() }
 
@@ -921,8 +887,9 @@ fun statusColor(status: TaskStatus): Color = when (status) {
     else -> MaterialTheme.colorScheme.tertiary
 }
 
-fun formatTime(time: Long): String =
-    SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(time))
+fun formatTime(time: Instant): String =
+    DateTimeFormatter.ofPattern("MM-dd HH:mm")
+        .withZone(ZoneId.systemDefault()).format(time.toJavaInstant())
 
 @Preview(showBackground = true)
 @Composable

@@ -10,6 +10,8 @@ import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -18,11 +20,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.savant.assey.R
 
 /**
  * Token 专用输入框。
@@ -60,7 +64,7 @@ internal fun TokenField(
         enabled = enabled,
         isError = hint.isError,
         label = { Text("Token") },
-        placeholder = { Text("粘贴 mineru.net 的 Token") },
+        placeholder = { Text(stringResource(R.string.token_placeholder)) },
         visualTransformation = if (visible) VisualTransformation.None
         else PasswordVisualTransformation(),
         trailingIcon = {
@@ -69,20 +73,20 @@ internal fun TokenField(
                     Icon(
                         imageVector = if (visible) Icons.Default.VisibilityOff
                         else Icons.Default.Visibility,
-                        contentDescription = if (visible) "隐藏 Token" else "显示 Token"
+                        contentDescription = if (visible) stringResource(R.string.cd_hide_token) else stringResource(R.string.cd_show_token)
                     )
                 }
                 IconButton(onClick = onTest, enabled = canTest && !testing) {
                     if (testing) {
                         CircularProgressIndicator(
                             Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
+                            //strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.primary
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.FactCheck,
-                            contentDescription = "检测 Token 是否有效",
+                            contentDescription = stringResource(R.string.cd_test_token),
                             tint = toneColor
                         )
                     }

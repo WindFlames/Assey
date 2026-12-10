@@ -11,8 +11,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.savant.assey.R
 import io.savant.assey.data.update.AppUpdate
 
 /**
@@ -32,11 +35,11 @@ fun AppUpdateDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Outlined.NewReleases, contentDescription = null) },
-        title = { Text("有新版本 ${update.version}") },
+        title = { Text(stringResource(R.string.update_title, update.version)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "当前版本 $currentVersion，GitHub 上已经发布了 ${update.version}。",
+                    stringResource(R.string.update_message, currentVersion, update.version),
                     fontSize = 14.sp,
                     lineHeight = 20.sp
                 )
@@ -52,7 +55,15 @@ fun AppUpdateDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onOpen) { Text("去下载") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("以后再说") } }
+        confirmButton = { TextButton(onClick = onOpen) { Text(stringResource(R.string.action_download)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_later)) } }
     )
+}
+
+@Preview
+@Composable
+private fun AppUpdateDialogPreview() {
+
+    AppUpdateDialog(AppUpdate("v2.0.1", "dfasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasasas", ""),
+        "v2.0.0", {} ,{})
 }

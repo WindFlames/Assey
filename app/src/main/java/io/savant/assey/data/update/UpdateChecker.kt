@@ -115,8 +115,8 @@ class UpdateChecker @Inject constructor(
             .map { it.trim().trimStart('#', '*', '-', ' ') }
             .filter { line ->
                 line.isNotBlank() &&
-                    !line.startsWith("Full Changelog", ignoreCase = true) &&
-                    !line.startsWith("**Full Changelog**", ignoreCase = true)
+                        !line.startsWith("Full Changelog", ignoreCase = true) &&
+                        !line.startsWith("**Full Changelog**", ignoreCase = true)
             }
             .take(4)
             .joinToString("\n")
@@ -124,6 +124,19 @@ class UpdateChecker @Inject constructor(
     }
 
     private companion object {
+        val GraphQL = """
+        {
+            repository(owner: "WindFlames", name: "Assey") {
+                latestRelease {
+                    tagName
+                    name
+                    url
+                    publishedAt
+                    description
+                }
+            }
+        }
+        """.trimIndent()
         val KEY_PROMPTED = stringPreferencesKey("prompted_version")
         const val OWNER = "WindFlames"
         const val REPO = "Assey"

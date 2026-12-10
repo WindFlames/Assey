@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.savant.assey.BuildConfig
+import io.savant.assey.core.nowMillis
 import io.savant.assey.core.userMessage
 import io.savant.assey.data.TaskActions
 import io.savant.assey.data.export.ResultPublisher
@@ -45,6 +46,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.seconds
 
 /** 结果发布到公共下载区之后的状态；打开历史页时校验一次。 */
 enum class PublicationState {
@@ -191,6 +193,11 @@ class AppViewModel @Inject constructor(
         navigate(NavTarget.Chat)
     }
 
+    /** 底栏回首页：和「删掉当前任务后落回列表」走同一个目的地。 */
+    fun goHome() {
+        navigate(NavTarget.Home)
+    }
+
     fun back() {
         navigate(NavTarget.Back)
     }
@@ -233,8 +240,6 @@ class AppViewModel @Inject constructor(
             }
 
             is HomeIntent.OpenTask -> openTask(intent.id)
-            HomeIntent.OpenChat -> openChat()
-            HomeIntent.OpenSettings -> openSettings()
 
             is HomeIntent.ShowActions -> _home.update { it.copy(actionTaskId = intent.taskId) }
             HomeIntent.DismissActions -> _home.update { it.copy(actionTaskId = null) }
@@ -415,7 +420,7 @@ class AppViewModel @Inject constructor(
      */
     private fun submit(files: List<PendingFile>, options: ParseOptions): List<String> {
         val current = settingsStore.snapshot()
-        val now = System.currentTimeMillis()
+        val now = nowMillis()
         return files.mapIndexed { index, file ->
             val record = TaskRecord(
                 id = UUID.randomUUID().toString(),
@@ -427,9 +432,7 @@ class AppViewModel @Inject constructor(
                 status = TaskStatus.QUEUED,
                 stageLabel = "排队中",
                 autoTranslate = current.autoTranslate && current.translatorReady,
-                // 任务列表按创建时间倒序，这里把先传的排在前面，
-                // 免得「列表第 1 个文件反而最后才开始」这种看起来像 bug 的顺序
-                createdAt = now - index
+                createdAt =now - index.seconds
             )
             taskModel.add(record)
             runCatching { TaskService.startParse(context, record.id) }

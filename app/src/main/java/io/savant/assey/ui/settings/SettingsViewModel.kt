@@ -1,16 +1,22 @@
 package io.savant.assey.ui.settings
 
+import android.app.LocaleManager
+import android.content.Context
+import android.os.LocaleList
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.savant.assey.core.userMessage
 import io.savant.assey.data.chat.ChatApi
 import io.savant.assey.data.parser.MineruTokenChecker
 import io.savant.assey.data.store.SettingsStore
 import io.savant.assey.data.translate.TranslatorFactory
+import io.savant.assey.domain.AppLanguage
 import io.savant.assey.domain.ChatMessage
 import io.savant.assey.domain.ChatRequest
 import io.savant.assey.domain.ChatRole
+import io.savant.assey.domain.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,6 +43,7 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val store: SettingsStore,
     private val tokenChecker: MineruTokenChecker,
     private val translatorFactory: TranslatorFactory,
@@ -91,6 +98,8 @@ class SettingsViewModel @Inject constructor(
             is SettingsIntent.DownloadModeChanged -> editForm { it.copy(downloadMode = intent.value) }
             is SettingsIntent.DefaultModelChanged -> editForm { it.copy(defaultModel = intent.value) }
             is SettingsIntent.LanguageChanged -> editForm { it.copy(language = intent.value) }
+            is SettingsIntent.ThemeModeChanged -> editForm { it.copy(themeMode = intent.value) }
+            is SettingsIntent.AppLanguageChanged -> editForm { it.copy(appLanguage = intent.value) }
             is SettingsIntent.OcrChanged -> editForm { it.copy(isOcr = intent.value) }
             is SettingsIntent.FormulaChanged -> editForm { it.copy(enableFormula = intent.value) }
             is SettingsIntent.TableChanged -> editForm { it.copy(enableTable = intent.value) }
@@ -177,12 +186,18 @@ class SettingsViewModel @Inject constructor(
             return
         }
         val next = current.form.toSettings()
+        val languageChanged = next.appLanguage != current.saved.appLanguage
         saveJob = viewModelScope.launch {
             _state.update { it.copy(saving = true) }
             val result = runCatching {
                 // 写 prefs 与 Keystore 加密都是阻塞 IO
                 withContext(Dispatchers.IO) { store.update { next } }
                 next
+            }
+            // 语言是系统侧的 per-app 设置，落盘成功后同步给 LocaleManager：
+            // 交给系统重建 Activity 并按新 locale 解析资源，冷启动也由系统自动恢复
+            if (result.isSuccess && languageChanged) {
+                applyLanguage(next.appLanguage)
             }
             // 成功时把清洗后的值写回草稿：否则输入框里的首尾空白会让「脏」永远为真
             _state.update {
@@ -201,6 +216,17 @@ class SettingsViewModel @Inject constructor(
                     )
                 )
             )
+        }
+    }
+
+    private fun applyLanguage(language: AppLanguage) {
+        runCatching {
+            val manager = context.getSystemService(LocaleManager::class.java)
+            manager.applicationLocales = if (language.tag.isEmpty()) {
+                LocaleList.getEmptyLocaleList()
+            } else {
+                LocaleList.forLanguageTags(language.tag)
+            }
         }
     }
 

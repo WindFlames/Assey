@@ -1,11 +1,13 @@
 package io.savant.assey.ui.settings
 
+import io.savant.assey.domain.AppLanguage
 import io.savant.assey.domain.ChatProtocol
 import io.savant.assey.domain.DownloadMode
 import io.savant.assey.domain.MineruModel
 import io.savant.assey.domain.ModelProvider
 import io.savant.assey.domain.ParserKind
 import io.savant.assey.domain.Settings
+import io.savant.assey.domain.ThemeMode
 
 /**
  * 设置页的可编辑草稿。
@@ -31,7 +33,9 @@ data class SettingsForm(
     val chatModel: String = "",
     val chatProtocol: ChatProtocol = ChatProtocol.AUTO,
     val chatApiKey: String = "",
-    val chatSystemPrompt: String = Settings.DEFAULT_CHAT_PROMPT
+    val chatSystemPrompt: String = Settings.DEFAULT_CHAT_PROMPT,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM
 ) {
     /** 翻译服务是否填齐：测试翻译服务的前提。 */
     val translatorReady: Boolean
@@ -55,7 +59,9 @@ data class SettingsForm(
         chatModel = chatModel.trim(),
         chatProtocol = chatProtocol,
         chatApiKey = chatApiKey.trim(),
-        chatSystemPrompt = chatSystemPrompt
+        chatSystemPrompt = chatSystemPrompt,
+        themeMode = themeMode,
+        appLanguage = appLanguage
     )
 
     companion object {
@@ -78,7 +84,9 @@ data class SettingsForm(
             chatModel = settings.chatModel,
             chatProtocol = settings.chatProtocol,
             chatApiKey = settings.chatApiKey,
-            chatSystemPrompt = settings.chatSystemPrompt
+            chatSystemPrompt = settings.chatSystemPrompt,
+            themeMode = settings.themeMode,
+            appLanguage = settings.appLanguage
         )
     }
 }
@@ -352,6 +360,8 @@ sealed interface SettingsIntent {
     data class DownloadModeChanged(val value: DownloadMode) : SettingsIntent
     data class DefaultModelChanged(val value: MineruModel) : SettingsIntent
     data class LanguageChanged(val value: String) : SettingsIntent
+    data class ThemeModeChanged(val value: ThemeMode) : SettingsIntent
+    data class AppLanguageChanged(val value: AppLanguage) : SettingsIntent
     data class OcrChanged(val value: Boolean) : SettingsIntent
     data class FormulaChanged(val value: Boolean) : SettingsIntent
     data class TableChanged(val value: Boolean) : SettingsIntent

@@ -47,11 +47,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.savant.assey.data.files.FileIntake
+import io.savant.assey.R
 import io.savant.assey.domain.TaskRecord
 import io.savant.assey.domain.TaskStatus
 import io.savant.assey.domain.TranslateStatus
@@ -96,7 +99,7 @@ fun TaskScreen(
             TopAppBar(
                 title = {
                     Text(
-                        task?.title ?: "任务",
+                        task?.title ?: stringResource(R.string.task_fallback),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontSize = 16.sp
@@ -104,13 +107,13 @@ fun TaskScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = { onIntent(TaskIntent.Back) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
                     }
                 },
                 actions = {
                     if (task != null) {
                         IconButton(onClick = { onIntent(TaskIntent.RequestDelete) }) {
-                            Icon(Icons.Default.DeleteOutline, contentDescription = "删除任务")
+                            Icon(Icons.Default.DeleteOutline, contentDescription = stringResource(R.string.cd_delete_task))
                         }
                     }
                 }
@@ -125,7 +128,7 @@ fun TaskScreen(
                     .fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Text("任务不存在或已删除")
+                Text(stringResource(R.string.task_missing))
             }
             return@Scaffold
         }
@@ -145,22 +148,45 @@ fun TaskScreen(
     }
 
     if (state.confirmDelete && task != null) {
+        DeleteComfirmAlert()
         AlertDialog(
             onDismissRequest = { onIntent(TaskIntent.DismissDelete) },
-            title = { Text("删除任务？") },
-            text = { Text("将同时删除已解析的 Markdown、图片，以及「下载/Assey」里的那一份，无法恢复。") },
+            title = { Text(stringResource(R.string.task_delete_title)) },
+            text = { Text(stringResource(R.string.task_delete_message)) },
             confirmButton = {
                 TextButton(onClick = { onIntent(TaskIntent.Delete) }) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { onIntent(TaskIntent.DismissDelete) }) { Text("取消") }
+                TextButton(onClick = { onIntent(TaskIntent.DismissDelete) }) { Text(stringResource(R.string.action_cancel)) }
             }
         )
     }
 }
 
+@Composable
+fun DeleteComfirmAlert(modifier: Modifier = Modifier) {
+    AlertDialog(
+        onDismissRequest = {  },
+        title = { Text(stringResource(R.string.task_delete_title)) },
+        text = { Text(stringResource(R.string.task_delete_message)) },
+        confirmButton = {
+            TextButton(onClick = {}) {
+                Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { }) { Text(stringResource(R.string.action_cancel)) }
+        }
+    )
+}
+
+@Preview
+@Composable
+private fun DeleteComfirmAlertPreview() {
+    DeleteComfirmAlert()
+}
 @Composable
 private fun RunningContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
     val fraction = task.progressFraction
@@ -185,7 +211,7 @@ private fun RunningContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
                     )
                     if (fraction != null) {
                         Text(
-                            "${(fraction * 100).toInt()}%",
+                            stringResource(R.string.task_percent, (fraction * 100).toInt()),
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -203,14 +229,14 @@ private fun RunningContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
                     }
                 }
                 Text(
-                    if (queued) "前面还有任务在解析，轮到它会自动开始；也可以直接取消"
-                    else task.stageLabel.ifBlank { "处理中…" },
+                    if (queued) stringResource(R.string.task_queued_hint)
+                    else task.stageLabel.ifBlank { stringResource(R.string.task_processing) },
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (task.pagesTotal > 0) {
                     Text(
-                        "已处理 ${task.pagesDone}/${task.pagesTotal} 页",
+                        stringResource(R.string.task_progress_pages, task.pagesDone, task.pagesTotal),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -235,7 +261,7 @@ private fun RunningContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
                 }
                 task.backendName?.let {
                     Text(
-                        "解析后端：$it",
+                        stringResource(R.string.task_backend, it),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -247,12 +273,12 @@ private fun RunningContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
                     )
                 ) {
-                    Text("取消任务")
+                    Text(stringResource(R.string.action_cancel_task))
                 }
             }
         }
         Text(
-            "可以切到后台或锁屏，任务会在前台服务中继续；通知栏可查看进度并取消。",
+            stringResource(R.string.task_background_hint),
             fontSize = 12.sp,
             lineHeight = 18.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -280,12 +306,12 @@ private fun FailedContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    "任务失败",
+                    stringResource(R.string.task_failed),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
                 Text(
-                    task.errorMessage ?: "未知错误",
+                    task.errorMessage ?: stringResource(R.string.task_unknown_error),
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
                     color = MaterialTheme.colorScheme.onErrorContainer
@@ -296,12 +322,12 @@ private fun FailedContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
             Button(onClick = { onIntent(TaskIntent.Retry) }) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("重新解析")
+                Text(stringResource(R.string.action_retry_parse))
             }
-            TextButton(onClick = { onIntent(TaskIntent.Delete) }) { Text("删除任务") }
+            TextButton(onClick = { onIntent(TaskIntent.Delete) }) { Text(stringResource(R.string.cd_delete_task)) }
         }
         if (task.errorKind == "AUTH") {
-            TextButton(onClick = { onIntent(TaskIntent.OpenSettings) }) { Text("去设置页检查 Token") }
+            TextButton(onClick = { onIntent(TaskIntent.OpenSettings) }) { Text(stringResource(R.string.action_check_token)) }
         }
     }
 }
@@ -314,10 +340,10 @@ private fun CanceledContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("任务已取消，临时文件已清理。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.task_canceled), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = { onIntent(TaskIntent.Retry) }) { Text("重新解析") }
-            TextButton(onClick = { onIntent(TaskIntent.Delete) }) { Text("删除任务") }
+            Button(onClick = { onIntent(TaskIntent.Retry) }) { Text(stringResource(R.string.action_retry_parse)) }
+            TextButton(onClick = { onIntent(TaskIntent.Delete) }) { Text(stringResource(R.string.cd_delete_task)) }
         }
     }
 }
@@ -339,18 +365,18 @@ private fun ColumnScope.DoneContent(
         ) {
             Column(Modifier.padding(12.dp)) {
                 Text(
-                    "翻译失败（原文已保留）",
+                    stringResource(R.string.task_translate_failed),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
                 Text(
-                    task.errorMessage ?: "请重试翻译",
+                    task.errorMessage ?: stringResource(R.string.task_translate_retry_hint),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )
                 TextButton(onClick = { onIntent(TaskIntent.Retranslate) }) {
-                    Text("重试翻译")
+                    Text(stringResource(R.string.action_retry_translate))
                 }
             }
         }
@@ -359,7 +385,7 @@ private fun ColumnScope.DoneContent(
     if (state.hasTranslation) {
         // 胶囊开关比 Tab 轻，也不占满整行；居中放着，一眼能看出这是「切哪一份」的开关
         PillSwitch(
-            options = contentSwitchOptions,
+            options = contentSwitchOptions(),
             selectedIndex = state.tab,
             onSelect = { onIntent(TaskIntent.SelectTab(it)) },
             modifier = Modifier
@@ -377,7 +403,7 @@ private fun ColumnScope.DoneContent(
     val published = task.publishedPath
     if (published != null) {
         Text(
-            "已保存到 ${publishedLabel(published)}",
+            stringResource(R.string.task_saved_to, publishedLabel(published)),
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
@@ -389,12 +415,12 @@ private fun ColumnScope.DoneContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "未保存到下载目录",
+                stringResource(R.string.task_not_saved),
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             TextButton(onClick = { onIntent(TaskIntent.Republish) }) {
-                Text("保存一份", fontSize = 11.sp)
+                Text(stringResource(R.string.action_save_copy), fontSize = 11.sp)
             }
         }
     }
@@ -413,7 +439,7 @@ private fun ColumnScope.DoneContent(
                 .fillMaxWidth()
                 .weight(1f),
             contentAlignment = Alignment.Center
-        ) { Text("内容缺失，请重新解析") }
+        ) { Text(stringResource(R.string.task_content_missing)) }
 
         markdown == null -> Box(
             Modifier
@@ -445,35 +471,39 @@ private fun MissingPublishedCard(task: TaskRecord, onIntent: (TaskIntent) -> Uni
     ) {
         Column(Modifier.padding(12.dp)) {
             Text(
-                "下载目录里的结果不见了",
+                stringResource(R.string.task_result_missing_title),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onErrorContainer
             )
             Text(
-                "${publishedLabel(task.publishedPath)} 下找不到 full.md，可能被移动或删除了。" +
-                    "App 内的副本仍可正常阅读。",
+                stringResource(
+                    R.string.task_result_missing_message,
+                    publishedLabel(task.publishedPath)
+                ),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onErrorContainer
             )
             TextButton(onClick = { onIntent(TaskIntent.Republish) }) {
-                Text("重新保存到下载目录")
+                Text(stringResource(R.string.action_resave))
             }
         }
     }
 }
 
 /** `Download/Assey/论文/` → `下载/Assey/论文`，跟系统文件管理器的叫法对齐。 */
+@Composable
 private fun publishedLabel(path: String?): String =
-    "下载/" + path.orEmpty().removePrefix("Download/").trimEnd('/')
+    stringResource(R.string.download_prefix) + path.orEmpty().removePrefix("Download/").trimEnd('/')
 
 /**
- * 任务页顶部的译文切换。放到文件级：图标与文案都是常量，
- * 留在组合函数里会每次重组新建一个列表。
+ * 任务页顶部的译文切换。改成组合函数按需取字符串资源：图标仍是常量，
+ * 但文案来自资源，留在文件级 val 里会拿不到 LocalContext。
  */
-private val contentSwitchOptions = listOf(
-    PillSwitchOption("原文", Icons.AutoMirrored.Outlined.Article),
-    PillSwitchOption("译文", Icons.Outlined.Translate)
+@Composable
+private fun contentSwitchOptions() = listOf(
+    PillSwitchOption(stringResource(R.string.tab_original), Icons.AutoMirrored.Outlined.Article),
+    PillSwitchOption(stringResource(R.string.tab_translated), Icons.Outlined.Translate)
 )
 
 @Composable
@@ -488,22 +518,25 @@ private fun ActionRow(translated: Boolean, onIntent: (TaskIntent) -> Unit) {
         TextButton(onClick = { onIntent(TaskIntent.ExportMarkdown) }) {
             Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
-            Text(if (translated) "导出译文 MD" else "导出 MD", fontSize = 12.sp)
+            Text(
+                if (translated) stringResource(R.string.action_export_md_translated)
+                else stringResource(R.string.action_export_md), fontSize = 12.sp
+            )
         }
         TextButton(onClick = { onIntent(TaskIntent.ExportZip) }) {
             Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
-            Text("导出 ZIP", fontSize = 12.sp)
+            Text(stringResource(R.string.action_export_zip), fontSize = 12.sp)
         }
         TextButton(onClick = { onIntent(TaskIntent.ShareMarkdown) }) {
             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
-            Text("分享", fontSize = 12.sp)
+            Text(stringResource(R.string.action_share), fontSize = 12.sp)
         }
         TextButton(onClick = { onIntent(TaskIntent.Retranslate) }) {
             Icon(Icons.Outlined.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
-            Text("重新翻译", fontSize = 12.sp)
+            Text(stringResource(R.string.action_retranslate), fontSize = 12.sp)
         }
     }
 }

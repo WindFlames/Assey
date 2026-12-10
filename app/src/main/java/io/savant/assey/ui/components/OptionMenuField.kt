@@ -1,10 +1,17 @@
 package io.savant.assey.ui.components
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -14,7 +21,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
@@ -29,12 +36,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.savant.assey.R
 
 /**
- * 单选枚举的下拉菜单。
+ * 单选枚举的下拉菜单，渲染成一行：左边标签、右边当前值和箭头。
+ *
+ * 不用 `OutlinedTextField` 的原因：它的浮动标签在未聚焦时缩在框里，有了值又浮到边框上，
+ * 一屏里放七八个字段会显得又高又乱。这里保留同样的边框和行高，只把标签固定到行首，
+ * 点击整行打开菜单，「一行」和「像个输入框」两头都占。
  *
  * 选项少但文案长（每条都带一句说明）时，铺开成单选框或芯片会占掉半屏；
  * 收进菜单后每行只留选项名，说明改成**长按弹出**，菜单因此只有单行高度，
@@ -54,29 +69,27 @@ fun <T> OptionMenuField(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    supporting: String? = null
+    supporting: String? = null,
+    // flat：不画边框，渲染成设置卡片里的列表行（标签左、值右、行尾箭头）；
+    // 默认 false 保持「长得像输入框」的描边样式，供独立摆放的字段使用
+    flat: Boolean = false
 ) {
     var expanded by remember { mutableStateOf(false) }
-
-    val supportingContent: (@Composable () -> Unit)? =
-        if (supporting.isNullOrBlank()) null else { { Text(supporting) } }
 
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { if (enabled) expanded = it },
         modifier = modifier.fillMaxWidth()
     ) {
-        OutlinedTextField(
+        MenuFieldRow(
+            label = label,
             value = optionLabel(selected),
-            onValueChange = {},
-            readOnly = true,
+            supporting = supporting,
             enabled = enabled,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            supportingText = supportingContent,
-            modifier = Modifier
-                .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)
+            expanded = expanded,
+            flat = flat,
+            // menuAnchor 自带展开语义与点击处理，整行都可点，不需要再叠 clickable
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled)
         )
 
         ExposedDropdownMenu(
@@ -107,7 +120,7 @@ fun <T> OptionMenuField(
                                         // 说明藏进长按里，得留个「可按」的暗示，否则等于没写
                                         Icon(
                                             imageVector = Icons.Outlined.Info,
-                                            contentDescription = "长按查看说明",
+                                            contentDescription = stringResource(R.string.cd_long_press_hint),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                                 .copy(alpha = 0.6f),
                                             modifier = Modifier.size(14.dp)
@@ -142,6 +155,93 @@ fun <T> OptionMenuField(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 下拉字段的单行外观：`标签 ······ 当前值 ⌄`，外加一圈和普通输入框同样的边框。
+ *
+ * 两个下拉组件共用这一份，免得单选和可编辑两种字段长成两个样子。
+ * [modifier] 由调用方传入 `menuAnchor`，点击语义挂在整行上。
+ *
+ * 边框、圆角、56dp 行高都用 `OutlinedTextFieldDefaults` 的默认值，
+ * 所以和面板里的普通输入框（页码范围、Base URL）摞在一起时左右边线对齐、高度齐平；
+ * 展开时边框转 primary，给一点「正在选」的反馈。
+ * 层级是「标签暗、值亮」：标签只是说明，当前选择才是这一行要读的信息。
+ */
+@Composable
+internal fun MenuFieldRow(
+    label: String,
+    value: String,
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    supporting: String? = null,
+    enabled: Boolean = true,
+    flat: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = OutlinedTextFieldDefaults.shape
+    val labelColor = if (enabled) colors.onSurfaceVariant else colors.onSurface.copy(alpha = 0.38f)
+    val valueColor = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.38f)
+        // 没值时把 placeholder 当值显示，颜色压淡一点，看得出是「还没选」
+        value.isBlank() -> colors.onSurfaceVariant.copy(alpha = 0.7f)
+        else -> colors.onSurface
+    }
+    val borderColor = when {
+        !enabled -> colors.onSurface.copy(alpha = 0.12f)
+        expanded -> colors.primary
+        else -> colors.outline
+    }
+
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .then(
+                    if (flat) Modifier
+                    else Modifier.clip(shape).border(1.dp, borderColor, shape)
+                )
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                fontSize = 14.sp,
+                color = labelColor,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = value.ifBlank { placeholder.orEmpty() },
+                fontSize = 15.sp,
+                color = valueColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.width(8.dp))
+            if (flat) {
+                // 卡片内的列表行用箭头表达「可点进去」，比下拉的 caret 更贴近设置页语义
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant
+                )
+            } else {
+                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+            }
+        }
+
+        if (!supporting.isNullOrBlank()) {
+            Text(
+                text = supporting,
+                fontSize = 12.sp,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp)
+            )
         }
     }
 }

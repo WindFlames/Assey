@@ -6,11 +6,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import io.savant.assey.domain.AppLanguage
 import io.savant.assey.domain.ChatProtocol
 import io.savant.assey.domain.DownloadMode
 import io.savant.assey.domain.MineruModel
 import io.savant.assey.domain.ParserKind
 import io.savant.assey.domain.Settings
+import io.savant.assey.domain.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -108,7 +110,9 @@ class SettingsStore(
             chatModel = prefs[KEY_CHAT_MODEL].orEmpty(),
             chatProtocol = enumOrDefault(prefs[KEY_CHAT_PROTOCOL], ChatProtocol.AUTO),
             chatApiKey = chatKey,
-            chatSystemPrompt = prefs[KEY_CHAT_PROMPT] ?: Settings.DEFAULT_CHAT_PROMPT
+            chatSystemPrompt = prefs[KEY_CHAT_PROMPT] ?: Settings.DEFAULT_CHAT_PROMPT,
+            themeMode = enumOrDefault(prefs[KEY_THEME_MODE], ThemeMode.SYSTEM),
+            appLanguage = enumOrDefault(prefs[KEY_APP_LANGUAGE], AppLanguage.SYSTEM)
         )
     }
 
@@ -139,6 +143,8 @@ class SettingsStore(
         this[KEY_CHAT_MODEL] = settings.chatModel
         this[KEY_CHAT_PROTOCOL] = settings.chatProtocol.name
         this[KEY_CHAT_PROMPT] = settings.chatSystemPrompt
+        this[KEY_THEME_MODE] = settings.themeMode.name
+        this[KEY_APP_LANGUAGE] = settings.appLanguage.name
     }
 
     private fun MutablePreferences.seal(
@@ -168,6 +174,8 @@ class SettingsStore(
         val KEY_CHAT_PROTOCOL = stringPreferencesKey("chat_protocol")
         val KEY_CHAT_KEY = stringPreferencesKey("chat_key_enc")
         val KEY_CHAT_PROMPT = stringPreferencesKey("chat_prompt")
+        val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
 
         /** 加密用的字段标识（AAD）：密文与字段绑定，换个字段存就解不开。 */
         const val AAD_TOKEN = "mineru_token"
