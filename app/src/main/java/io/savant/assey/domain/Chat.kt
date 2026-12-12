@@ -1,5 +1,7 @@
 package io.savant.assey.domain
 
+import androidx.annotation.StringRes
+import io.savant.assey.R
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
@@ -45,18 +47,18 @@ data class ChatSession(
  * 三种协议都由项目自己解析 SSE（见 `data/chat/StreamDecoders.kt`），不引厂商 SDK：
  * Anthropic 官方 SDK 一个包就 48.8MB，R8 之后仍要多带 3MB，只为三四个网页请求不划算。
  */
-enum class ChatProtocol(val label: String) {
+enum class ChatProtocol(@StringRes val labelRes: Int) {
     /** 按地址猜：含 anthropic / claude 的走 Messages，其余按 Chat Completions 处理。 */
-    AUTO("自动识别"),
+    AUTO(R.string.label_protocol_auto),
 
     /** OpenAI `POST /chat/completions`，兼容面最广（DeepSeek / vLLM / 中转站都认）。 */
-    CHAT_COMPLETIONS("Chat Completions"),
+    CHAT_COMPLETIONS(R.string.label_protocol_chat),
 
     /** OpenAI `POST /responses`，新版接口；`input` 与 `max_output_tokens` 和上面不同。 */
-    RESPONSES("Responses"),
+    RESPONSES(R.string.label_protocol_responses),
 
     /** Anthropic `POST /v1/messages`，`system` 是顶层字段、`max_tokens` 必填。 */
-    ANTHROPIC("Messages");
+    ANTHROPIC(R.string.label_protocol_messages);
 
     fun resolve(baseUrl: String): ChatProtocol = when (this) {
         AUTO -> {

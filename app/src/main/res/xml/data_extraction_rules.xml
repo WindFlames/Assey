@@ -1,19 +1,34 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   备份与恢复规则（API 31+ 生效；本应用 minSdk 35，是唯一有效的备份规则文件）。
+
+   约束背景：
+   - Token / API Key 由 Tink 加密（密文存 settings DataStore），Tink keyset 又被
+     Android Keystore 主密钥包裹。Keystore 主密钥不随备份迁移，恢复后旧 keyset
+     既解不开密文、也可能卡住新 keyset 的生成——必须排除。
+   - 云备份配额约 25MB；任务产物目录（原始 PDF 副本 + 解析图片）轻松超限，
+     超限会静默截断、拖累其他文件。云备份排除，换机传输不限额故保留。
+
+   解密失败是预期状态：SettingsStore 对密文解不开一律 .orEmpty() 降级为空，
+   恢复到新设备后其余设置正常，三个密钥重新填一次即可。
 -->
 <data-extraction-rules>
+    <!-- 云备份（Google Drive 自动备份） -->
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <!-- Tink keyset：离开本机 Keystore 无法解密，排除以保新机正常生成 -->
+        <exclude
+            domain="sharedpref"
+            path="assay_keyset.xml" />
+        <!-- 任务产物（tasks/）体积大：原始 PDF 副本、解析图片、译文；会撑爆云备份配额 -->
+        <exclude
+            domain="file"
+            path="tasks" />
     </cloud-backup>
-    <!--
+
+    <!-- 设备到设备换机迁移：不限额，任务产物跟着走，只排除 keyset -->
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude
+            domain="sharedpref"
+            path="assay_keyset.xml" />
     </device-transfer>
-    -->
 </data-extraction-rules>

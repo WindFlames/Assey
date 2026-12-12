@@ -1,7 +1,7 @@
 package io.savant.assey.data.parser
 
 import io.savant.assey.core.AppError
-import java.util.UUID
+import io.savant.assey.core.newId
 
 /**
  * Token 有效性检测。
@@ -17,7 +17,7 @@ class MineruTokenChecker(
         if (token.isEmpty()) {
             return Result.failure(AppError.AuthError("Token 为空，请先填写"))
         }
-        val probe = UUID.randomUUID().toString()
+        val probe = newId()
         return try {
             val result = api.withToken(token).probeBatch(probe)
             val bizCode = result.bizCode

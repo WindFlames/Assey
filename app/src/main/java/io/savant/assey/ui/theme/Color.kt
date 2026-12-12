@@ -3,45 +3,44 @@ package io.savant.assey.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * 品牌色：墨绿（ink teal）+ 薄荷（mint）。
+ * 品牌色：靛紫（violet），与启动器图标的渐变同源（图标 #6D5AE8 → #3B2FB8）。
  *
- * 选它的理由很实际：这个 App 九成时间在读大段 Markdown，
- * 冷绿做主色不抢文字，也比默认紫更容易区分「已完成 / 进行中」两种状态。
- * 深色主题不是把浅色反过来，而是把主色提亮、容器压暗，保证对比度够。
+ * 浅色主题主色取比图标更深的 tone（保证白底对比度），深色主题把主色提亮、容器压暗；
+ * 紫调比绿调更接近图标的品牌感，冷色底也不抢大段 Markdown 正文的注意力。
  */
 
 // ---- 浅色 ----
-val InkTeal = Color(0xFF14655C)
-val InkTealContainer = Color(0xFFA7F2E7)
-val OnInkTealContainer = Color(0xFF00201C)
-val SlateGreen = Color(0xFF4A635F)
-val SlateGreenContainer = Color(0xFFCCE8E3)
-val OnSlateGreenContainer = Color(0xFF06201D)
-val SignalBlue = Color(0xFF43607B)
-val SignalBlueContainer = Color(0xFFD1E4FF)
-val OnSignalBlueContainer = Color(0xFF001D33)
-val PaperLight = Color(0xFFF6FBF8)
-val InkLight = Color(0xFF171D1B)
-val MistLight = Color(0xFFDAE5E1)
-val MistOnLight = Color(0xFF3F4947)
-val OutlineLight = Color(0xFF6F7977)
-val OutlineVariantLight = Color(0xFFBEC9C6)
+val VioletInk = Color(0xFF5243C2)
+val VioletInkContainer = Color(0xFFE3DEFF)
+val OnVioletInkContainer = Color(0xFF1C1057)
+val SlateViolet = Color(0xFF5C5778)
+val SlateVioletContainer = Color(0xFFE4DFF9)
+val OnSlateVioletContainer = Color(0xFF181A2B)
+val SignalIndigo = Color(0xFF4B5392)
+val SignalIndigoContainer = Color(0xFFDDE1FF)
+val OnSignalIndigoContainer = Color(0xFF00105C)
+val PaperLight = Color(0xFFFCF8FF)
+val InkLight = Color(0xFF1B1B21)
+val MistLight = Color(0xFFE5E1F0)
+val MistOnLight = Color(0xFF47454F)
+val OutlineLight = Color(0xFF77757F)
+val OutlineVariantLight = Color(0xFFC7C3D3)
 
 // ---- 深色 ----
-val Mint = Color(0xFF8AD5C9)
-val MintContainer = Color(0xFF005048)
-val OnMintContainer = Color(0xFFA7F2E7)
-val SlateGreenDark = Color(0xFFB0CCC7)
-val SlateGreenContainerDark = Color(0xFF324B47)
-val OnSlateGreenContainerDark = Color(0xFFCCE8E3)
-val SignalBlueDark = Color(0xFFAAC7EA)
-val SignalBlueContainerDark = Color(0xFF2A4763)
-val OnSignalBlueContainerDark = Color(0xFFD1E4FF)
-val PaperDark = Color(0xFF0F1513)
-val InkDark = Color(0xFFDEE4E1)
-val MistDark = Color(0xFF3F4947)
-val MistOnDark = Color(0xFFBEC9C6)
-val OutlineDark = Color(0xFF899390)
+val VioletBright = Color(0xFFC4BDFF)
+val VioletBrightContainer = Color(0xFF473AA5)
+val OnVioletBrightContainer = Color(0xFFE3DEFF)
+val SlateVioletDark = Color(0xFFC8C3DC)
+val SlateVioletContainerDark = Color(0xFF454264)
+val OnSlateVioletContainerDark = Color(0xFFE4DFF9)
+val SignalIndigoDark = Color(0xFFBDC2FF)
+val SignalIndigoContainerDark = Color(0xFF333B75)
+val OnSignalIndigoContainerDark = Color(0xFFDDE1FF)
+val PaperDark = Color(0xFF131317)
+val InkDark = Color(0xFFE4E1E9)
+val MistDark = Color(0xFF47454F)
+val MistOnDark = Color(0xFFC7C3D3)
+val OutlineDark = Color(0xFF919098)
 
 // ---- 语义色 ----
 val ErrorLight = Color(0xFFBA1A1A)

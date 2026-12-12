@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.savant.assey.domain.AppLanguage
+import io.savant.assey.domain.AppPalette
 import io.savant.assey.domain.ChatProtocol
 import io.savant.assey.domain.DownloadMode
 import io.savant.assey.domain.MineruModel
@@ -112,7 +113,8 @@ class SettingsStore(
             chatApiKey = chatKey,
             chatSystemPrompt = prefs[KEY_CHAT_PROMPT] ?: Settings.DEFAULT_CHAT_PROMPT,
             themeMode = enumOrDefault(prefs[KEY_THEME_MODE], ThemeMode.SYSTEM),
-            appLanguage = enumOrDefault(prefs[KEY_APP_LANGUAGE], AppLanguage.SYSTEM)
+            appLanguage = enumOrDefault(prefs[KEY_APP_LANGUAGE], AppLanguage.SYSTEM),
+            palette = enumOrDefault(prefs[KEY_PALETTE], AppPalette.VIOLET)
         )
     }
 
@@ -145,6 +147,7 @@ class SettingsStore(
         this[KEY_CHAT_PROMPT] = settings.chatSystemPrompt
         this[KEY_THEME_MODE] = settings.themeMode.name
         this[KEY_APP_LANGUAGE] = settings.appLanguage.name
+        this[KEY_PALETTE] = settings.palette.name
     }
 
     private fun MutablePreferences.seal(
@@ -176,6 +179,7 @@ class SettingsStore(
         val KEY_CHAT_PROMPT = stringPreferencesKey("chat_prompt")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
+        val KEY_PALETTE = stringPreferencesKey("palette")
 
         /** 加密用的字段标识（AAD）：密文与字段绑定，换个字段存就解不开。 */
         const val AAD_TOKEN = "mineru_token"

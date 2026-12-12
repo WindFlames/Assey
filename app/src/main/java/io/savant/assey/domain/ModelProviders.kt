@@ -1,5 +1,8 @@
 package io.savant.assey.domain
 
+import androidx.annotation.StringRes
+import io.savant.assey.R
+
 /**
  * 常见模型服务商预设。
  *
@@ -7,68 +10,70 @@ package io.savant.assey.domain
  * 因此**不参与持久化**——当前选中的服务商由 Base URL 反推（[fromBaseUrl]），
  * 用户把地址改成别家时界面自动回到「自定义」，不会出现「写着 DeepSeek、地址却是别家」的
  * 那种自相矛盾的状态。
+ *
+ * labelRes / noteRes 由调用方按当前 locale 解析；品牌名（DeepSeek 等）两份资源同值。
  */
 enum class ModelProvider(
-    val label: String,
+    @StringRes val labelRes: Int,
     val baseUrl: String,
     val models: List<String>,
-    val note: String,
+    @StringRes val noteRes: Int,
     val protocol: ChatProtocol = ChatProtocol.AUTO
 ) {
     DEEPSEEK(
-        label = "DeepSeek",
+        labelRes = R.string.label_provider_deepseek,
         baseUrl = "https://api.deepseek.com/v1",
         models = listOf("deepseek-chat", "deepseek-reasoner"),
-        note = "国内可直连，价格低；reasoner 偏推理"
+        noteRes = R.string.note_provider_deepseek
     ),
     OPENAI(
-        label = "OpenAI",
+        labelRes = R.string.label_provider_openai,
         baseUrl = "https://api.openai.com/v1",
         models = listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"),
-        note = "官方端点，需要能访问外网"
+        noteRes = R.string.note_provider_openai
     ),
     ANTHROPIC(
-        label = "Anthropic",
+        labelRes = R.string.label_provider_anthropic,
         baseUrl = "https://api.anthropic.com",
         models = listOf("claude-sonnet-4-5", "claude-haiku-4-5", "claude-opus-4-1"),
-        note = "Messages 协议，只能用于对话",
+        noteRes = R.string.note_provider_anthropic,
         protocol = ChatProtocol.ANTHROPIC
     ),
     MOONSHOT(
-        label = "Moonshot / Kimi",
+        labelRes = R.string.label_provider_moonshot,
         baseUrl = "https://api.moonshot.cn/v1",
         models = listOf("kimi-latest", "moonshot-v1-8k", "moonshot-v1-32k"),
-        note = "长文本见长，按上下文长度分档"
+        noteRes = R.string.note_provider_moonshot
     ),
     DASHSCOPE(
-        label = "通义千问",
+        labelRes = R.string.label_provider_dashscope,
         baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
         models = listOf("qwen-plus", "qwen-max", "qwen-turbo"),
-        note = "阿里云百炼的 OpenAI 兼容入口"
+        noteRes = R.string.note_provider_dashscope
     ),
     ZHIPU(
-        label = "智谱 GLM",
+        labelRes = R.string.label_provider_zhipu,
         baseUrl = "https://open.bigmodel.cn/api/paas/v4",
         models = listOf("glm-4-plus", "glm-4-air", "glm-4-flash"),
-        note = "GLM 系列，flash 最便宜"
+        noteRes = R.string.note_provider_zhipu
     ),
     SILICONFLOW(
-        label = "硅基流动",
+        labelRes = R.string.label_provider_siliconflow,
         baseUrl = "https://api.siliconflow.cn/v1",
         models = listOf("deepseek-ai/DeepSeek-V3", "Qwen/Qwen2.5-72B-Instruct"),
-        note = "一个端点聚合多家开源模型"
+        noteRes = R.string.note_provider_siliconflow
     ),
     OLLAMA(
-        label = "Ollama（局域网）",
+        labelRes = R.string.label_provider_ollama,
         baseUrl = "http://192.168.1.2:11434/v1",
         models = listOf("qwen2.5:7b", "llama3.1:8b"),
-        note = "把 IP 换成电脑的局域网地址，手机上的 localhost 不是电脑"
+        noteRes = R.string.note_provider_ollama
     ),
     CUSTOM(
-        label = "自定义",
+        labelRes = R.string.label_provider_custom,
         baseUrl = "",
         models = emptyList(),
-        note = "手动填写端点与模型名"
+        noteRes = R.string.note_provider_custom
     );
 
     companion object {

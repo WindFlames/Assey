@@ -21,10 +21,10 @@ object Notifications {
         val manager = context.getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "解析与翻译任务",
+            context.getString(R.string.notif_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "显示论文解析/翻译进度"
+            description = context.getString(R.string.notif_channel_desc)
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
@@ -52,9 +52,16 @@ object Notifications {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Assey · ${task.displayStatus}")
-            .setContentText(contentText(task, queued))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(contentText(task, queued)))
+            .setContentTitle(
+                "Assey · " + task.displayStatus(
+                    context.getString(task.status.labelRes),
+                    context.getString(R.string.status_translating)
+                )
+            )
+            .setContentText(contentText(context, task, queued))
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(contentText(context, task, queued))
+            )
             .setContentIntent(openIntent)
             .setOnlyAlertOnce(true)
             .setOngoing(task.isRunning)
@@ -62,7 +69,7 @@ object Notifications {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         if (task.isRunning) {
-            builder.addAction(0, "取消", cancelIntent)
+            builder.addAction(0, context.getString(R.string.action_cancel), cancelIntent)
             val fraction = task.progressFraction
             if (task.status == TaskStatus.TRANSLATING && task.pagesTotal > 0) {
                 builder.setProgress(task.pagesTotal, task.pagesDone, false)
@@ -86,18 +93,18 @@ object Notifications {
     }
 
     /** 「任务进度 · 还有 N 个排队」——多选导入时用户能在通知栏看到总量。 */
-    private fun contentText(task: TaskRecord, queued: Int): String {
+    private fun contentText(context: Context, task: TaskRecord, queued: Int): String {
         val builder = StringBuilder()
         if (task.stageLabel.isNotBlank()) builder.append(task.stageLabel)
         if (task.pagesTotal > 0) {
             if (builder.isNotEmpty()) builder.append(" · ")
-            builder.append("${task.pagesDone}/${task.pagesTotal} 页")
+            builder.append(context.getString(R.string.notif_pages, task.pagesDone, task.pagesTotal))
         } else if (task.bytesTotal > 0 && task.status == TaskStatus.UPLOADING) {
             if (builder.isNotEmpty()) builder.append(" · ")
             builder.append("${task.bytesDone * 100 / task.bytesTotal}%")
         }
         if (builder.isEmpty()) builder.append(task.title)
-        if (queued > 0) builder.append("　（还有 $queued 个排队）")
+        if (queued > 0) builder.append(context.getString(R.string.notif_queued, queued))
         return builder.toString()
     }
 

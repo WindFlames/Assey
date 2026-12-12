@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.savant.assey.R
+import io.savant.assey.core.newId
 import io.savant.assey.core.nowMillis
 import io.savant.assey.core.userMessage
 import io.savant.assey.data.chat.ChatApi
@@ -31,7 +33,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -132,8 +133,8 @@ class ChatViewModel @Inject constructor(
         stop()
         val now = nowMillis()
         val session = ChatSession(
-            id = UUID.randomUUID().toString(),
-            title = "新对话",
+            id = newId(),
+            title = context.getString(R.string.chat_new_session),
             createdAt = now,
             updatedAt = now
         )
@@ -153,7 +154,7 @@ class ChatViewModel @Inject constructor(
         val session = ensureSession()
         val now = nowMillis()
         val user = ChatMessage(
-            id = UUID.randomUUID().toString(),
+            id = newId(),
             role = ChatRole.USER,
             content = content,
             createdAt = now
@@ -188,12 +189,12 @@ class ChatViewModel @Inject constructor(
     private fun copy(text: String) {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         manager.setPrimaryClip(ClipData.newPlainText("chat", text))
-        _effects.trySend(ChatEffect.Message("已复制"))
+        _effects.trySend(ChatEffect.Message(context.getString(R.string.toast_copied)))
     }
 
     private fun runStream(sessionId: String, history: List<ChatMessage>) {
         val placeholder = ChatMessage(
-            id = UUID.randomUUID().toString(),
+            id = newId(),
             role = ChatRole.ASSISTANT,
             content = "",
             createdAt = nowMillis()
@@ -203,7 +204,7 @@ class ChatViewModel @Inject constructor(
         val settings = settingsStore.snapshot()
         if (!settings.chatReady) {
             // 没配端点就不发请求，直接在占位气泡里说清楚去哪儿配
-            val message = "对话服务未配置：请到设置页填写 Base URL 与模型名"
+            val message = context.getString(R.string.chat_not_configured)
             store.mutate(sessionId) { session ->
                 session.copy(
                     messages = session.messages.map {
@@ -260,7 +261,7 @@ class ChatViewModel @Inject constructor(
             session.copy(
                 messages = session.messages.map {
                     if (it.id == messageId && it.content.isBlank()) {
-                        it.copy(content = "已停止生成", error = true)
+                        it.copy(content = context.getString(R.string.chat_stopped), error = true)
                     } else {
                         it
                     }
@@ -274,8 +275,8 @@ class ChatViewModel @Inject constructor(
         if (current != null) return current
         val now = nowMillis()
         val session = ChatSession(
-            id = UUID.randomUUID().toString(),
-            title = "新对话",
+            id = newId(),
+            title = context.getString(R.string.chat_new_session),
             createdAt = now,
             updatedAt = now
         )

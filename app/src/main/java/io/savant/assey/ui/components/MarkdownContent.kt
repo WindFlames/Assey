@@ -35,6 +35,7 @@ import com.hrm.markdown.runtime.MarkdownPluginRegistrar
 import java.io.File
 import java.net.URLDecoder
 import io.savant.assey.R
+import androidx.core.net.toUri
 
 /**
  * Markdown 渲染统一出口，底层是 huarangmeng 的 KMP Markdown 引擎
@@ -207,7 +208,7 @@ private fun imageModel(raw: String, assetsDir: File?): Any? {
             cleaned.startsWith("https://", ignoreCase = true) -> cleaned
 
         cleaned.startsWith("file://", ignoreCase = true) ||
-            cleaned.startsWith("content://", ignoreCase = true) -> Uri.parse(cleaned)
+            cleaned.startsWith("content://", ignoreCase = true) -> cleaned.toUri()
 
         // 绝对路径（少数工具会写死 /data/...）
         cleaned.startsWith("/") -> File(cleaned).takeIf { it.isFile }

@@ -305,7 +305,8 @@ class TaskRunner @Inject constructor(
         tasks.update(taskId, forcePersist = stageChanged || tokenChanged) {
             it.copy(
                 status = status,
-                stageLabel = progress.message.ifBlank { status.label },
+                // 阶段文案为空时由展示层回落到状态名（按 locale 解析），这里不写死
+                stageLabel = progress.message,
                 pagesDone = if (progress.pagesTotal > 0) progress.pagesDone else it.pagesDone,
                 pagesTotal = if (progress.pagesTotal > 0) progress.pagesTotal else it.pagesTotal,
                 bytesDone = if (progress.bytesTotal > 0) progress.bytesDone else it.bytesDone,

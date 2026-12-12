@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Assey</string>
+    <string name="app_name">青简</string>
 
     <!-- ===== Common actions ===== -->
     <string name="action_save">Save</string>
@@ -159,6 +159,13 @@
     <string name="profiles_delete_title">Delete profile</string>
     <string name="profiles_delete_message">Delete profile \'%1$s\'? The endpoint and key in use won\'t be changed.</string>
     <string name="group_appearance">Appearance</string>
+    <string name="group_data">Data</string>
+    <string name="row_export_config_title">Export config</string>
+    <string name="row_export_config_subtitle">Save all settings and provider profiles (including keys) as JSON to Downloads; keep the file safe</string>
+    <string name="field_palette">Accent</string>
+    <string name="desc_palette_violet">Indigo violet, matches the launcher icon (default)</string>
+    <string name="desc_palette_green">Ink green, classic reading palette</string>
+    <string name="desc_palette_blue">Azure blue, cool and clean</string>
     <string name="field_theme">Theme</string>
     <string name="desc_theme_system">Follow the system dark mode setting</string>
     <string name="desc_theme_light">Always use light colors</string>
@@ -237,4 +244,148 @@
     <string name="image_invalid_path">Invalid image path</string>
     <string name="image_load_failed">Image failed to load</string>
     <string name="image_caption">Image</string>
+
+    <!-- ===== Enum labels (referenced from domain via @StringRes) ===== -->
+    <string name="label_follow_system">Follow system</string>
+    <string name="label_theme_light">Light</string>
+    <string name="label_theme_dark">Dark</string>
+    <string name="label_language_chinese">中文</string>
+    <string name="label_language_english">English</string>
+    <string name="label_palette_violet">Violet</string>
+    <string name="label_palette_green">Ink green</string>
+    <string name="label_palette_blue">Azure</string>
+    <string name="label_parser_auto">Auto</string>
+    <string name="label_parser_precision">Precise (MinerU, with images)</string>
+    <string name="label_parser_lite">Lite (no token, no images)</string>
+    <string name="label_download_builtin">In-app download</string>
+    <string name="label_download_external">System download</string>
+    <string name="desc_download_builtin">Streams in-app; progress on the task page and in notifications. Leaving the app interrupts it</string>
+    <string name="desc_download_external">Handed to the system download manager; visible in notifications and survives backgrounding or leaving the app</string>
+    <string name="label_protocol_auto">Auto detect</string>
+    <string name="label_protocol_chat">Chat Completions</string>
+    <string name="label_protocol_responses">Responses</string>
+    <string name="label_protocol_messages">Messages</string>
+    <string name="label_provider_deepseek">DeepSeek</string>
+    <string name="label_provider_openai">OpenAI</string>
+    <string name="label_provider_anthropic">Anthropic</string>
+    <string name="label_provider_moonshot">Moonshot / Kimi</string>
+    <string name="label_provider_dashscope">Qwen (DashScope)</string>
+    <string name="label_provider_zhipu">Zhipu GLM</string>
+    <string name="label_provider_siliconflow">SiliconFlow</string>
+    <string name="label_provider_ollama">Ollama (LAN)</string>
+    <string name="label_provider_custom">Custom</string>
+    <string name="note_provider_deepseek">Direct access in mainland China at low cost; reasoner leans toward reasoning</string>
+    <string name="note_provider_openai">Official endpoint; requires international network access</string>
+    <string name="note_provider_anthropic">Messages protocol; chat only</string>
+    <string name="note_provider_moonshot">Strong at long context; tiered by context length</string>
+    <string name="note_provider_dashscope">Alibaba Cloud Bailian\'s OpenAI-compatible endpoint</string>
+    <string name="note_provider_zhipu">GLM series; flash is the cheapest</string>
+    <string name="note_provider_siliconflow">One endpoint aggregating many open-source models</string>
+    <string name="note_provider_ollama">Replace the IP with your computer\'s LAN address; localhost on the phone is not the computer</string>
+    <string name="note_provider_custom">Fill in the endpoint and model name manually</string>
+    <string name="status_queued">Queued</string>
+    <string name="status_draft">Pending</string>
+    <string name="status_copying">Copying file</string>
+    <string name="status_uploading">Uploading</string>
+    <string name="status_parsing">Parsing</string>
+    <string name="status_downloading">Downloading result</string>
+    <string name="status_extracting">Extracting</string>
+    <string name="status_translating">Translating</string>
+    <string name="status_done">Done</string>
+    <string name="status_failed">Failed</string>
+    <string name="status_canceled">Canceled</string>
+    <string name="translate_none">Not translated</string>
+    <string name="translate_done">Translated</string>
+    <string name="translate_failed">Translation failed</string>
+    <string name="probe_target_token">MinerU Token</string>
+    <string name="probe_target_translator">Translator</string>
+    <string name="probe_target_chat">Chat service</string>
+    <string name="section_root">Settings</string>
+    <string name="section_parser">Parsing</string>
+    <string name="section_token">MinerU Token</string>
+    <string name="section_translator">Translator</string>
+    <string name="section_chat">Chat service</string>
+
+    <!-- ===== Settings root summaries and hints (formerly inline in UiState) ===== -->
+    <string name="root_token_none">Not configured; only lite parsing is available</string>
+    <string name="root_token_dirty">Modified, not saved yet</string>
+    <string name="root_token_saved">Saved %1$s</string>
+    <string name="root_translator_incomplete">Incomplete; translation and chat are unavailable</string>
+    <string name="root_chat_follow">Follows the translator</string>
+    <string name="root_chat_no_model">No model name set</string>
+    <string name="readiness_ok">Precise parsing is ready; falls back to lite parsing if the token is invalid</string>
+    <string name="readiness_lite">Lite parsing is forced (no token, no images)</string>
+    <string name="readiness_none">No token configured: imports use lite parsing (≤10MB, no images)</string>
+    <string name="saved_token_none">No token saved</string>
+    <string name="saved_token_fmt">Saved: %1$s</string>
+    <string name="token_hint_running">Checking token…</string>
+    <string name="token_hint_blank">Not set: only token-free lite parsing works (create one at mineru.net/apiManage)</string>
+    <string name="token_hint_unsaved">Not saved yet; tap the button on the right to check first</string>
+    <string name="token_issue_bearer">Paste the token only, without a "Bearer " prefix</string>
+    <string name="token_issue_url">That is a URL, not a token; copy the token from the API page at mineru.net</string>
+    <string name="token_issue_nonascii">The token contains CJK or full-width characters; check whether the copy was garbled</string>
+    <string name="token_issue_whitespace">The token contains spaces or line breaks; it may have been truncated</string>
+    <string name="token_issue_short">Only %1$d characters; tokens are usually longer — the copy may be incomplete</string>
+
+    <!-- ===== Home dynamic strings ===== -->
+    <string name="options_summary_fmt">Default: %1$s · formulas %2$s · tables %3$s</string>
+    <string name="state_on">on</string>
+    <string name="state_off">off</string>
+    <string name="problem_unsupported">Unsupported format; supported: %1$s</string>
+    <string name="problem_duplicate">Already in the task list; duplicates won\'t consume quota</string>
+    <string name="toast_no_browser">No browser available; open %1$s manually</string>
+    <string name="toast_rename_missing">Rename failed: task no longer exists</string>
+    <string name="toast_rename_moved">Renamed to "%1$s"; the download folder was renamed too</string>
+    <string name="toast_rename_stuck">Renamed to "%1$s"; the download folder could not be renamed</string>
+    <string name="toast_renamed">Renamed to "%1$s"</string>
+    <string name="toast_deleted">Task and its results deleted</string>
+    <string name="toast_nothing_importable">Nothing to import</string>
+    <string name="toast_import_partial">Added %1$d, skipped %2$d</string>
+    <string name="toast_pending_added">Added %1$d tasks; they will run in order</string>
+    <string name="toast_pending_skipped">, %1$d not submitted</string>
+    <string name="toast_local_copy_lost">The local copy is gone and cannot be re-published; parse again</string>
+    <string name="toast_resaved">Saved again to Download/Assey/%1$s</string>
+    <string name="toast_save_failed">Save failed: %1$s</string>
+    <string name="toast_bad_url">Enter a link starting with http:// or https://</string>
+    <string name="toast_url_duplicate">This link is already in the task list; not parsed again</string>
+    <string name="toast_start_parse_failed">Failed to start parsing: %1$s</string>
+    <string name="toast_retry_failed">Retry failed: %1$s</string>
+    <string name="toast_translator_unconfigured">Translator not configured: set the Base URL and model in Settings</string>
+    <string name="toast_start_translate_failed">Failed to start translation: %1$s</string>
+    <string name="toast_saved_to">Saved to Download/Assey/%1$s</string>
+    <string name="toast_export_failed">Export failed: %1$s</string>
+    <string name="toast_share_failed">Share failed: %1$s</string>
+    <string name="stage_start_failed">Start failed</string>
+
+    <!-- ===== Settings one-shot effects and probe results ===== -->
+    <string name="effect_no_changes">Nothing to save</string>
+    <string name="effect_saved">Settings saved</string>
+    <string name="effect_save_failed">Save failed: %1$s</string>
+    <string name="effect_fill_token">Enter a token first, then test</string>
+    <string name="probe_token_ok">Token valid; precise parsing is ready</string>
+    <string name="probe_token_fail">Token check failed: %1$s</string>
+    <string name="probe_translator_ok">Translator works, sample: %1$s</string>
+    <string name="probe_translator_fail">Translator unavailable: %1$s</string>
+    <string name="effect_fill_chat">Enter the chat endpoint and model first, then test</string>
+    <string name="probe_chat_ok">Chat works, model reply: %1$s</string>
+    <string name="probe_chat_fail">Chat unavailable: %1$s</string>
+    <string name="effect_fill_base_url">Enter the Base URL first, then fetch models</string>
+    <string name="probe_models_empty">The endpoint returned no models</string>
+    <string name="probe_models_found">Fetched %1$d models; tap the model field to pick one</string>
+    <string name="probe_models_fail">Failed to list models: %1$s</string>
+    <string name="effect_profile_saved">Profile "%1$s" saved; apply it, then remember to save settings</string>
+    <string name="effect_profile_applied">Profile "%1$s" applied; remember to save settings</string>
+    <string name="effect_profile_deleted">Profile "%1$s" deleted</string>
+
+    <!-- ===== Chat dynamic strings ===== -->
+    <string name="chat_new_session">New chat</string>
+    <string name="toast_copied">Copied</string>
+    <string name="chat_not_configured">Chat not configured: set the Base URL and model in Settings</string>
+    <string name="chat_stopped">Generation stopped</string>
+
+    <!-- ===== Notifications ===== -->
+    <string name="notif_channel_name">Parsing &amp; translation tasks</string>
+    <string name="notif_channel_desc">Progress of paper parsing and translation</string>
+    <string name="notif_pages">%1$d/%2$d pages</string>
+    <string name="notif_queued">　(%1$d queued)</string>
 </resources>

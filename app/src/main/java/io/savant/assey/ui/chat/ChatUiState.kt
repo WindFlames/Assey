@@ -24,8 +24,9 @@ data class ChatUiState(
 
     val canSend: Boolean get() = input.isNotBlank() && !streaming
 
-    val title: String
-        get() = active?.title?.takeIf { it.isNotBlank() } ?: "对话"
+    /** 空回落到 null，占位文案「对话」由 ChatScreen 按资源出。 */
+    val title: String?
+        get() = active?.title?.takeIf { it.isNotBlank() }
 
     /** 占位气泡还是空的：显示「正在生成…」 */
     val typing: Boolean

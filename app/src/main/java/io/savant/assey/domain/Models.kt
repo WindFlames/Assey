@@ -1,15 +1,17 @@
 package io.savant.assey.domain
 
+import androidx.annotation.StringRes
+import io.savant.assey.R
 import io.savant.assey.core.nowMillis
 import kotlinx.serialization.Serializable
 import java.io.File
 import kotlin.time.Instant
 
 /** 解析后端选择。 */
-enum class ParserKind(val label: String) {
-    AUTO("自动"),
-    PRECISION("精准（MinerU，带图片）"),
-    LITE("轻量（免 Token，无图片）")
+enum class ParserKind(@StringRes val labelRes: Int) {
+    AUTO(R.string.label_parser_auto),
+    PRECISION(R.string.label_parser_precision),
+    LITE(R.string.label_parser_lite)
 }
 
 enum class SourceKind { LOCAL_FILE, REMOTE_URL }
@@ -42,24 +44,24 @@ enum class MineruModel(val value: String, val label: String) {
  *  - BUILT_IN：App 内用 OkHttp 流式下载，进度在任务页与通知栏
  *  - EXTERNAL：交给系统 DownloadManager，通知栏可见，可切后台甚至退出 App
  */
-enum class DownloadMode(val label: String, val description: String) {
-    BUILT_IN("内置下载", "App 内流式下载，进度在任务页与通知栏；退出 App 会中断"),
-    EXTERNAL("系统下载", "交给系统下载管理器，通知栏可见，可切后台甚至退出 App")
+enum class DownloadMode(@StringRes val labelRes: Int, @StringRes val descRes: Int) {
+    BUILT_IN(R.string.label_download_builtin, R.string.desc_download_builtin),
+    EXTERNAL(R.string.label_download_external, R.string.desc_download_external)
 }
 
-enum class TaskStatus(val label: String) {
+enum class TaskStatus(@StringRes val labelRes: Int) {
     /** 已入队、等着前面那个跑完。前台服务一次只跑一个任务，多选导入时其余的就停在这里。 */
-    QUEUED("排队中"),
-    DRAFT("待处理"),
-    COPYING("复制文件"),
-    UPLOADING("上传中"),
-    PARSING("解析中"),
-    DOWNLOADING("下载结果"),
-    EXTRACTING("解压中"),
-    TRANSLATING("翻译中"),
-    DONE("已完成"),
-    FAILED("失败"),
-    CANCELED("已取消");
+    QUEUED(R.string.status_queued),
+    DRAFT(R.string.status_draft),
+    COPYING(R.string.status_copying),
+    UPLOADING(R.string.status_uploading),
+    PARSING(R.string.status_parsing),
+    DOWNLOADING(R.string.status_downloading),
+    EXTRACTING(R.string.status_extracting),
+    TRANSLATING(R.string.status_translating),
+    DONE(R.string.status_done),
+    FAILED(R.string.status_failed),
+    CANCELED(R.string.status_canceled);
 
     val isRunning: Boolean
         get() = this == QUEUED || this == DRAFT || this == COPYING || this == UPLOADING ||
@@ -69,11 +71,11 @@ enum class TaskStatus(val label: String) {
         get() = this == DONE || this == FAILED || this == CANCELED
 }
 
-enum class TranslateStatus(val label: String) {
-    NONE("未翻译"),
-    RUNNING("翻译中"),
-    DONE("已翻译"),
-    FAILED("翻译失败")
+enum class TranslateStatus(@StringRes val labelRes: Int) {
+    NONE(R.string.translate_none),
+    RUNNING(R.string.status_translating),
+    DONE(R.string.translate_done),
+    FAILED(R.string.translate_failed)
 }
 
 /** 解析阶段（领域层，不暴露任何后端专有概念）。 */
@@ -196,11 +198,18 @@ data class TaskRecord(
             else -> null
         }
 
-    val displayStatus: String
-        get() = when (status) {
-            TaskStatus.TRANSLATING -> TranslateStatus.RUNNING.label
-            else -> if (stageLabel.isNotBlank() && status.isRunning) stageLabel else status.label
-        }
+    /**
+     * 展示状态。翻译中的任务优先显示「翻译中」而非解析阶段；
+     * 其余在运行态显示阶段文案，阶段为空回落到状态名。
+     *
+     * 域层拿不到资源，两个文案由调用方按当前 locale 解析：
+     * UI 用 stringResource(task.status.labelRes)，通知用 context.getString。
+     */
+    fun displayStatus(statusText: String, translatingText: String): String = when {
+        status == TaskStatus.TRANSLATING -> translatingText
+        stageLabel.isNotBlank() && status.isRunning -> stageLabel
+        else -> statusText
+    }
 }
 
 data class Settings(
@@ -230,7 +239,9 @@ data class Settings(
     /** 界面主题档位：跟随系统或手动指定深浅色。 */
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** 界面语言档位：跟随系统或固定中英文。 */
-    val appLanguage: AppLanguage = AppLanguage.SYSTEM
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    /** 品牌配色档位：与 AsseyTheme 的三套 scheme 对应。 */
+    val palette: AppPalette = AppPalette.VIOLET
 ) {
     /** 翻译服务是否已配置：端点地址与模型名都填了才算。 */
     val translatorReady: Boolean

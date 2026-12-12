@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Assey</string>
+    <string name="app_name">青简</string>
 
     <!-- ===== 通用动作 ===== -->
     <string name="action_save">保存</string>
@@ -159,6 +159,13 @@
     <string name="profiles_delete_title">删除方案</string>
     <string name="profiles_delete_message">确定删除方案「%1$s」？当前正在使用的端点与 Key 不会被改动。</string>
     <string name="group_appearance">外观</string>
+    <string name="group_data">数据</string>
+    <string name="row_export_config_title">导出配置</string>
+    <string name="row_export_config_subtitle">所有设置与服务商方案（含密钥）存为 JSON 到下载目录，文件请妥善保管</string>
+    <string name="field_palette">配色</string>
+    <string name="desc_palette_violet">靛紫，与桌面图标同源（默认）</string>
+    <string name="desc_palette_green">墨绿，偏阅读的经典配色</string>
+    <string name="desc_palette_blue">蔚蓝，冷调清爽</string>
     <string name="field_theme">主题模式</string>
     <string name="desc_theme_system">跟随系统深浅色设置</string>
     <string name="desc_theme_light">始终使用浅色</string>
@@ -237,4 +244,148 @@
     <string name="image_invalid_path">图片路径无效</string>
     <string name="image_load_failed">图片加载失败</string>
     <string name="image_caption">图片</string>
+
+    <!-- ===== 枚举标签（域层 @StringRes 引用） ===== -->
+    <string name="label_follow_system">跟随系统</string>
+    <string name="label_theme_light">浅色</string>
+    <string name="label_theme_dark">深色</string>
+    <string name="label_language_chinese">中文</string>
+    <string name="label_language_english">English</string>
+    <string name="label_palette_violet">靛紫</string>
+    <string name="label_palette_green">墨绿</string>
+    <string name="label_palette_blue">蔚蓝</string>
+    <string name="label_parser_auto">自动</string>
+    <string name="label_parser_precision">精准（MinerU，带图片）</string>
+    <string name="label_parser_lite">轻量（免 Token，无图片）</string>
+    <string name="label_download_builtin">内置下载</string>
+    <string name="label_download_external">系统下载</string>
+    <string name="desc_download_builtin">App 内流式下载，进度在任务页与通知栏；退出 App 会中断</string>
+    <string name="desc_download_external">交给系统下载管理器，通知栏可见，可切后台甚至退出 App</string>
+    <string name="label_protocol_auto">自动识别</string>
+    <string name="label_protocol_chat">Chat Completions</string>
+    <string name="label_protocol_responses">Responses</string>
+    <string name="label_protocol_messages">Messages</string>
+    <string name="label_provider_deepseek">DeepSeek</string>
+    <string name="label_provider_openai">OpenAI</string>
+    <string name="label_provider_anthropic">Anthropic</string>
+    <string name="label_provider_moonshot">Moonshot / Kimi</string>
+    <string name="label_provider_dashscope">通义千问</string>
+    <string name="label_provider_zhipu">智谱 GLM</string>
+    <string name="label_provider_siliconflow">硅基流动</string>
+    <string name="label_provider_ollama">Ollama（局域网）</string>
+    <string name="label_provider_custom">自定义</string>
+    <string name="note_provider_deepseek">国内可直连，价格低；reasoner 偏推理</string>
+    <string name="note_provider_openai">官方端点，需要能访问外网</string>
+    <string name="note_provider_anthropic">Messages 协议，只能用于对话</string>
+    <string name="note_provider_moonshot">长文本见长，按上下文长度分档</string>
+    <string name="note_provider_dashscope">阿里云百炼的 OpenAI 兼容入口</string>
+    <string name="note_provider_zhipu">GLM 系列，flash 最便宜</string>
+    <string name="note_provider_siliconflow">一个端点聚合多家开源模型</string>
+    <string name="note_provider_ollama">把 IP 换成电脑的局域网地址，手机上的 localhost 不是电脑</string>
+    <string name="note_provider_custom">手动填写端点与模型名</string>
+    <string name="status_queued">排队中</string>
+    <string name="status_draft">待处理</string>
+    <string name="status_copying">复制文件</string>
+    <string name="status_uploading">上传中</string>
+    <string name="status_parsing">解析中</string>
+    <string name="status_downloading">下载结果</string>
+    <string name="status_extracting">解压中</string>
+    <string name="status_translating">翻译中</string>
+    <string name="status_done">已完成</string>
+    <string name="status_failed">失败</string>
+    <string name="status_canceled">已取消</string>
+    <string name="translate_none">未翻译</string>
+    <string name="translate_done">已翻译</string>
+    <string name="translate_failed">翻译失败</string>
+    <string name="probe_target_token">MinerU Token</string>
+    <string name="probe_target_translator">翻译服务</string>
+    <string name="probe_target_chat">对话服务</string>
+    <string name="section_root">设置</string>
+    <string name="section_parser">解析</string>
+    <string name="section_token">MinerU Token</string>
+    <string name="section_translator">翻译服务</string>
+    <string name="section_chat">对话服务</string>
+
+    <!-- ===== 设置根列表摘要与提示（原 UiState 内置文案） ===== -->
+    <string name="root_token_none">未配置，只能走轻量解析</string>
+    <string name="root_token_dirty">已修改，尚未保存</string>
+    <string name="root_token_saved">已保存 %1$s</string>
+    <string name="root_translator_incomplete">未配置完成，翻译与对话都不可用</string>
+    <string name="root_chat_follow">跟随翻译服务</string>
+    <string name="root_chat_no_model">未填模型名</string>
+    <string name="readiness_ok">精准解析已配置；Token 无效时会自动回落到轻量解析</string>
+    <string name="readiness_lite">当前固定使用轻量解析（免 Token、无图片）</string>
+    <string name="readiness_none">未配置 Token：导入时会自动使用轻量解析（≤10MB，无图片）</string>
+    <string name="saved_token_none">未保存 Token</string>
+    <string name="saved_token_fmt">已保存：%1$s</string>
+    <string name="token_hint_running">正在检测 Token…</string>
+    <string name="token_hint_blank">未填写：只能用免 Token 的轻量解析（可在 mineru.net/apiManage 创建）</string>
+    <string name="token_hint_unsaved">尚未保存，点右侧按钮可先检测</string>
+    <string name="token_issue_bearer">只填 Token 本身，不要带「Bearer 」前缀</string>
+    <string name="token_issue_url">这是一个链接，不是 Token；到 mineru.net 的 API 管理页复制 Token</string>
+    <string name="token_issue_nonascii">Token 里出现了中文或全角字符，检查是否复制串行</string>
+    <string name="token_issue_whitespace">Token 中间有空白或换行，多半只复制到了一部分</string>
+    <string name="token_issue_short">只有 %1$d 位，Token 一般更长，可能没复制完整</string>
+
+    <!-- ===== 首页动态文案 ===== -->
+    <string name="options_summary_fmt">默认：%1$s · 公式%2$s · 表格%3$s</string>
+    <string name="state_on">开</string>
+    <string name="state_off">关</string>
+    <string name="problem_unsupported">不支持的格式，可解析 %1$s</string>
+    <string name="problem_duplicate">已在任务列表中，不会重复消耗额度</string>
+    <string name="toast_no_browser">没有可用的浏览器，请手动打开 %1$s</string>
+    <string name="toast_rename_missing">重命名失败：任务已不存在</string>
+    <string name="toast_rename_moved">已重命名为「%1$s」，下载目录同步改名</string>
+    <string name="toast_rename_stuck">已重命名为「%1$s」，下载目录未能同步改名</string>
+    <string name="toast_renamed">已重命名为「%1$s」</string>
+    <string name="toast_deleted">已删除任务及其解析结果</string>
+    <string name="toast_nothing_importable">没有可导入的文件</string>
+    <string name="toast_import_partial">已加入 %1$d 个，%2$d 个跳过</string>
+    <string name="toast_pending_added">已加入 %1$d 个任务，按顺序解析</string>
+    <string name="toast_pending_skipped">，%1$d 个未提交</string>
+    <string name="toast_local_copy_lost">本地副本已丢失，无法重新保存，请重新解析</string>
+    <string name="toast_resaved">已重新保存到 下载/Assey/%1$s</string>
+    <string name="toast_save_failed">保存失败：%1$s</string>
+    <string name="toast_bad_url">请填写以 http:// 或 https:// 开头的文档链接</string>
+    <string name="toast_url_duplicate">该链接已在任务列表中，未重复解析</string>
+    <string name="toast_start_parse_failed">启动解析失败：%1$s</string>
+    <string name="toast_retry_failed">重试失败：%1$s</string>
+    <string name="toast_translator_unconfigured">翻译服务未配置：请到设置页填写 Base URL 与模型名</string>
+    <string name="toast_start_translate_failed">启动翻译失败：%1$s</string>
+    <string name="toast_saved_to">已保存到 下载/Assey/%1$s</string>
+    <string name="toast_export_failed">导出失败：%1$s</string>
+    <string name="toast_share_failed">分享失败：%1$s</string>
+    <string name="stage_start_failed">启动失败</string>
+
+    <!-- ===== 设置页一次性提示与自检结论 ===== -->
+    <string name="effect_no_changes">没有需要保存的修改</string>
+    <string name="effect_saved">设置已保存，立即生效</string>
+    <string name="effect_save_failed">保存失败：%1$s</string>
+    <string name="effect_fill_token">先填 Token，再测试</string>
+    <string name="probe_token_ok">Token 有效，可以使用精准解析</string>
+    <string name="probe_token_fail">Token 校验失败：%1$s</string>
+    <string name="probe_translator_ok">翻译服务可用，示例：%1$s</string>
+    <string name="probe_translator_fail">翻译服务不可用：%1$s</string>
+    <string name="effect_fill_chat">先填对话的端点与模型名，再测试</string>
+    <string name="probe_chat_ok">对话服务可用，模型回复：%1$s</string>
+    <string name="probe_chat_fail">对话服务不可用：%1$s</string>
+    <string name="effect_fill_base_url">先填 Base URL，再读模型列表</string>
+    <string name="probe_models_empty">端点没有返回任何模型</string>
+    <string name="probe_models_found">读到 %1$d 个模型，点模型框选择</string>
+    <string name="probe_models_fail">读取模型列表失败：%1$s</string>
+    <string name="effect_profile_saved">已保存方案「%1$s」，应用后记得保存设置</string>
+    <string name="effect_profile_applied">已应用方案「%1$s」，记得保存设置</string>
+    <string name="effect_profile_deleted">已删除方案「%1$s」</string>
+
+    <!-- ===== 对话页动态文案 ===== -->
+    <string name="chat_new_session">新对话</string>
+    <string name="toast_copied">已复制</string>
+    <string name="chat_not_configured">对话服务未配置：请到设置页填写 Base URL 与模型名</string>
+    <string name="chat_stopped">已停止生成</string>
+
+    <!-- ===== 通知栏 ===== -->
+    <string name="notif_channel_name">解析与翻译任务</string>
+    <string name="notif_channel_desc">显示论文解析/翻译进度</string>
+    <string name="notif_pages">%1$d/%2$d 页</string>
+    <string name="notif_queued">　（还有 %1$d 个排队）</string>
 </resources>

@@ -28,10 +28,8 @@ data class ImportOptionsDraft(
         language = language
     )
 
-    /** 一句话概括，收起状态下也能看到当前选项。 */
-    val summary: String
-        get() = "默认：${model.label} · 公式${if (enableFormula) "开" else "关"}" +
-            " · 表格${if (enableTable) "开" else "关"}"
+    // 一句话概括（收起状态下也能看到当前选项）依赖资源文案，
+    // 由 HomeScreen 的 optionsSummary 在组合期解析；这里只留数据。
 
     companion object {
         fun from(settings: Settings): ImportOptionsDraft = ImportOptionsDraft(

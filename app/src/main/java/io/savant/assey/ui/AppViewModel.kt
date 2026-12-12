@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.savant.assey.BuildConfig
+import io.savant.assey.R
+import io.savant.assey.core.newId
 import io.savant.assey.core.nowMillis
 import io.savant.assey.core.userMessage
 import io.savant.assey.data.TaskActions
@@ -44,7 +46,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.UUID
 import javax.inject.Inject
 import kotlin.time.Duration.Companion.seconds
 
@@ -166,7 +167,7 @@ class AppViewModel @Inject constructor(
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }.onFailure {
-                _toast.value = "没有可用的浏览器，请手动打开 ${target.url}"
+                _toast.value = context.getString(R.string.toast_no_browser, target.url)
             }
         }
     }
@@ -279,23 +280,23 @@ class AppViewModel @Inject constructor(
         val result = taskActions.rename(id, state.renameDraft)
         _home.update { it.copy(renameTaskId = null, renameDraft = "") }
         if (result == null) {
-            _toast.value = "重命名失败：任务已不存在"
+            _toast.value = context.getString(R.string.toast_rename_missing)
             return
         }
         if (result.unchanged) return
         _toast.value = when {
-            result.folderMoved -> "已重命名为「${result.title}」，下载目录同步改名"
+            result.folderMoved -> context.getString(R.string.toast_rename_moved, result.title)
             taskModel.get(id)?.publishedPath != null ->
-                "已重命名为「${result.title}」，下载目录未能同步改名"
+                context.getString(R.string.toast_rename_stuck, result.title)
 
-            else -> "已重命名为「${result.title}」"
+            else -> context.getString(R.string.toast_renamed, result.title)
         }
     }
 
     /** 首页直接删任务：就停在这一页，不导航。 */
     private fun deleteFromHome(taskId: String) {
         taskActions.delete(taskId)
-        _toast.value = "已删除任务及其解析结果"
+        _toast.value = context.getString(R.string.toast_deleted)
     }
 
     private inline fun editOptions(block: (ImportOptionsDraft) -> ImportOptionsDraft) {
@@ -362,12 +363,17 @@ class AppViewModel @Inject constructor(
             }
             val (ready, rejected) = files.partition { it.ready }
             if (ready.isEmpty()) {
-                _toast.value = rejected.firstOrNull()?.problem ?: "没有可导入的文件"
+                _toast.value =
+                    rejected.firstOrNull()?.problem ?: context.getString(R.string.toast_nothing_importable)
                 return@launch
             }
             // 建任务要连写 N 次 tasks.json，放主线程会卡顿
             val ids = withContext(Dispatchers.IO) { submit(ready, options) }
-            _toast.value = if (rejected.isEmpty()) null else "已加入 ${ids.size} 个，${rejected.size} 个跳过"
+            _toast.value = if (rejected.isEmpty()) {
+                null
+            } else {
+                context.getString(R.string.toast_import_partial, ids.size, rejected.size)
+            }
             ids.lastOrNull()?.let { navigate(NavTarget.Task(it)) }
         }
     }
@@ -404,8 +410,8 @@ class AppViewModel @Inject constructor(
             val options = state.options.toParseOptions(settingsStore.snapshot().defaultLanguage)
             val ids = withContext(Dispatchers.IO) { submit(ready, options) }
             _toast.value = buildString {
-                append("已加入 ${ids.size} 个任务，按顺序解析")
-                if (skipped > 0) append("，$skipped 个未提交")
+                append(context.getString(R.string.toast_pending_added, ids.size))
+                if (skipped > 0) append(context.getString(R.string.toast_pending_skipped, skipped))
             }
         }
     }
@@ -423,14 +429,15 @@ class AppViewModel @Inject constructor(
         val now = nowMillis()
         return files.mapIndexed { index, file ->
             val record = TaskRecord(
-                id = UUID.randomUUID().toString(),
+                id = newId(),
                 title = file.name,
                 sourceKind = SourceKind.LOCAL_FILE,
                 sourceUri = file.uriString,
                 sizeBytes = file.sizeBytes,
                 options = options,
                 status = TaskStatus.QUEUED,
-                stageLabel = "排队中",
+                // 队列态的展示文案由状态名按 locale 解析，阶段留空
+                stageLabel = "",
                 autoTranslate = current.autoTranslate && current.translatorReady,
                 createdAt =now - index.seconds
             )
@@ -440,7 +447,7 @@ class AppViewModel @Inject constructor(
                     taskModel.update(record.id, forcePersist = true) {
                         it.copy(
                             status = TaskStatus.FAILED,
-                            stageLabel = "启动失败",
+                            stageLabel = context.getString(R.string.stage_start_failed),
                             errorMessage = error.userMessage()
                         )
                     }
@@ -465,9 +472,11 @@ class AppViewModel @Inject constructor(
         val title = intake.normalizeName(name, mime)
         val problem = when {
             !FileIntake.isSupported(name, mime) ->
-                "不支持的格式，可解析 ${FileIntake.SUPPORTED_FORMATS_HINT}"
+                context.getString(R.string.problem_unsupported, FileIntake.SUPPORTED_FORMATS_HINT)
 
-            duplicateOf(uri, title, size) != null -> "已在任务列表中，不会重复消耗额度"
+            duplicateOf(uri, title, size) != null ->
+                context.getString(R.string.problem_duplicate)
+
             else -> null
         }
         return PendingFile(
@@ -519,7 +528,7 @@ class AppViewModel @Inject constructor(
             val task = taskModel.get(taskId) ?: return@launch
             val markdown = task.markdownPath?.let(::File)?.takeIf { it.isFile }
             if (markdown == null) {
-                _toast.value = "本地副本已丢失，无法重新保存，请重新解析"
+                _toast.value = context.getString(R.string.toast_local_copy_lost)
                 return@launch
             }
             val assets = task.assetsPath?.let(::File)
@@ -540,9 +549,9 @@ class AppViewModel @Inject constructor(
                     }
                 }
                 _publication.value = PublicationState.OK
-                _toast.value = "已重新保存到 下载/Assey/$folder"
+                _toast.value = context.getString(R.string.toast_resaved, folder)
             }.onFailure {
-                _toast.value = "保存失败：${it.userMessage()}"
+                _toast.value = context.getString(R.string.toast_save_failed, it.userMessage())
             }
         }
     }
@@ -550,7 +559,7 @@ class AppViewModel @Inject constructor(
     fun importUrl(url: String, options: ParseOptions = defaultOptions()) {
         val trimmed = url.trim()
         if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
-            _toast.value = "请填写以 http:// 或 https:// 开头的文档链接"
+            _toast.value = context.getString(R.string.toast_bad_url)
             return
         }
         // 同一个链接重复提交没有意义，直接打开已有任务
@@ -560,7 +569,7 @@ class AppViewModel @Inject constructor(
                 it.status != TaskStatus.FAILED &&
                 it.status != TaskStatus.CANCELED
         }?.let { existing ->
-            _toast.value = "该链接已在任务列表中，未重复解析"
+            _toast.value = context.getString(R.string.toast_url_duplicate)
             openTask(existing.id)
             return
         }
@@ -568,7 +577,7 @@ class AppViewModel @Inject constructor(
             val rawName = trimmed.substringAfterLast('/').substringBefore('?').ifBlank { "remote.pdf" }
             val title = intake.normalizeName(rawName, "application/pdf")
             val record = TaskRecord(
-                id = UUID.randomUUID().toString(),
+                id = newId(),
                 title = title,
                 sourceKind = SourceKind.REMOTE_URL,
                 remoteUrl = trimmed,
@@ -579,7 +588,7 @@ class AppViewModel @Inject constructor(
             taskModel.add(record)
             navigate(NavTarget.Task(record.id))
             runCatching { TaskService.startParse(context, record.id) }
-                .onFailure { _toast.value = "启动解析失败：${it.userMessage()}" }
+                .onFailure { _toast.value = context.getString(R.string.toast_start_parse_failed, it.userMessage()) }
         }
     }
 
@@ -589,17 +598,17 @@ class AppViewModel @Inject constructor(
 
     fun retry(taskId: String) {
         runCatching { taskActions.retry(taskId) }
-            .onFailure { _toast.value = "重试失败：${it.userMessage()}" }
+            .onFailure { _toast.value = context.getString(R.string.toast_retry_failed, it.userMessage()) }
     }
 
     fun retranslate(taskId: String) {
         val current = settingsStore.snapshot()
         if (!current.translatorReady) {
-            _toast.value = "翻译服务未配置：请到设置页填写 Base URL 与模型名"
+            _toast.value = context.getString(R.string.toast_translator_unconfigured)
             return
         }
         runCatching { TaskService.startTranslate(context, taskId) }
-            .onFailure { _toast.value = "启动翻译失败：${it.userMessage()}" }
+            .onFailure { _toast.value = context.getString(R.string.toast_start_translate_failed, it.userMessage()) }
     }
 
     /** 任务页的删除：删完回首页，页面本身已经不存在了。 */
@@ -615,9 +624,9 @@ class AppViewModel @Inject constructor(
                 val name = withContext(Dispatchers.IO) {
                     exporter.exportMarkdown(task, translated)
                 }
-                _toast.value = "已保存到 下载/Assey/$name"
+                _toast.value = context.getString(R.string.toast_saved_to, name)
             } catch (e: Throwable) {
-                _toast.value = "导出失败：${e.userMessage()}"
+                _toast.value = context.getString(R.string.toast_export_failed, e.userMessage())
             }
         }
     }
@@ -627,9 +636,9 @@ class AppViewModel @Inject constructor(
             val task = taskModel.get(taskId) ?: return@launch
             try {
                 val name = withContext(Dispatchers.IO) { exporter.exportZip(task) }
-                _toast.value = "已保存到 下载/Assey/$name"
+                _toast.value = context.getString(R.string.toast_saved_to, name)
             } catch (e: Throwable) {
-                _toast.value = "导出失败：${e.userMessage()}"
+                _toast.value = context.getString(R.string.toast_export_failed, e.userMessage())
             }
         }
     }
@@ -637,13 +646,13 @@ class AppViewModel @Inject constructor(
     fun shareMarkdown(taskId: String, translated: Boolean) {
         val task = taskModel.get(taskId) ?: return
         runCatching { exporter.shareMarkdown(task, translated) }
-            .onFailure { _toast.value = "分享失败：${it.userMessage()}" }
+            .onFailure { _toast.value = context.getString(R.string.toast_share_failed, it.userMessage()) }
     }
 
     fun shareZip(taskId: String) {
         val task = taskModel.get(taskId) ?: return
         runCatching { exporter.shareZip(task) }
-            .onFailure { _toast.value = "分享失败：${it.userMessage()}" }
+            .onFailure { _toast.value = context.getString(R.string.toast_share_failed, it.userMessage()) }
     }
 
     private fun navigate(target: NavTarget) {

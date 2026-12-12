@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
-            AsseyTheme(darkTheme = darkTheme) {
+            AsseyTheme(darkTheme = darkTheme, palette = settings.palette) {
                 CompositionLocalProvider(LocalDataSaver provides dataSaverDataStorePreferences){
                     AsseyRoot(viewModel)
                 }
