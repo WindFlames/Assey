@@ -41,6 +41,17 @@ class Exporter(private val context: Context) {
         return name
     }
 
+    /** 配置导出：json 由调用方（SettingsViewModel）组装，这里只负责落盘。 */
+    fun exportConfig(json: String): String {
+        val stamp = java.time.LocalDateTime.now()
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmm"))
+        val name = "青简配置_$stamp.json"
+        saveToDownloads(name, "application/json") { out ->
+            out.write(json.toByteArray(Charsets.UTF_8))
+        }
+        return name
+    }
+
     fun shareMarkdown(task: TaskRecord, translated: Boolean): Uri {
         val file = markdownFile(task, translated)
             ?: throw AppError.InvalidInput("没有可分享的 Markdown")

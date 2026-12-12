@@ -1,6 +1,9 @@
 package io.savant.assey.ui.settings
 
+import androidx.annotation.StringRes
+import io.savant.assey.R
 import io.savant.assey.domain.AppLanguage
+import io.savant.assey.domain.AppPalette
 import io.savant.assey.domain.ChatProtocol
 import io.savant.assey.domain.DownloadMode
 import io.savant.assey.domain.MineruModel
@@ -37,7 +40,8 @@ data class SettingsForm(
     val chatApiKey: String = "",
     val chatSystemPrompt: String = Settings.DEFAULT_CHAT_PROMPT,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val appLanguage: AppLanguage = AppLanguage.SYSTEM
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    val palette: AppPalette = AppPalette.VIOLET
 ) {
     /** 翻译服务是否填齐：测试翻译服务的前提。 */
     val translatorReady: Boolean
@@ -63,7 +67,8 @@ data class SettingsForm(
         chatApiKey = chatApiKey.trim(),
         chatSystemPrompt = chatSystemPrompt,
         themeMode = themeMode,
-        appLanguage = appLanguage
+        appLanguage = appLanguage,
+        palette = palette
     )
 
     companion object {
@@ -88,7 +93,8 @@ data class SettingsForm(
             chatApiKey = settings.chatApiKey,
             chatSystemPrompt = settings.chatSystemPrompt,
             themeMode = settings.themeMode,
-            appLanguage = settings.appLanguage
+            appLanguage = settings.appLanguage,
+            palette = settings.palette
         )
     }
 }
@@ -132,10 +138,10 @@ data class SecretVisibility(
 enum class SecretField { MINERU_TOKEN, TRANSLATOR_KEY, CHAT_KEY }
 
 /** 正在测的对象；结果卡片靠它说清楚「这条结论是哪一次测试的」。 */
-enum class ProbeTarget(val label: String) {
-    TOKEN("MinerU Token"),
-    TRANSLATOR("翻译服务"),
-    CHAT("对话服务")
+enum class ProbeTarget(@StringRes val labelRes: Int) {
+    TOKEN(R.string.probe_target_token),
+    TRANSLATOR(R.string.probe_target_translator),
+    CHAT(R.string.probe_target_chat)
 }
 
 /** 联网自检的状态机：不在测试中、测试中、有结论。 */
@@ -159,12 +165,12 @@ sealed interface SettingsProbe {
  * 一页塞四张卡片时，改个模型名要滚很久，也很难看出「哪一块配漏了」；
  * 拆开之后根列表本身就是一份配置体检表。
  */
-enum class SettingsSection(val title: String) {
-    ROOT("设置"),
-    PARSER("解析"),
-    TOKEN("MinerU Token"),
-    TRANSLATOR("翻译服务"),
-    CHAT("对话服务");
+enum class SettingsSection(@StringRes val titleRes: Int) {
+    ROOT(R.string.section_root),
+    PARSER(R.string.section_parser),
+    TOKEN(R.string.section_token),
+    TRANSLATOR(R.string.section_translator),
+    CHAT(R.string.section_chat);
 
     val isRoot: Boolean get() = this == ROOT
 }
@@ -181,31 +187,34 @@ data class FieldHint(val tone: FieldTone, val text: String) {
 }
 
 /**
- * 不联网就能看出来的问题。
+ * 不联网就能看出来的问题（判断逻辑，文案在 SettingsScreen 里按 locale 解析）。
  *
  * 只报「明显有误」：宁可漏报，也不要拦住一个合法但长得奇怪的 Token，
  * 所以这里不做格式的正则匹配，只挑复制事故的典型特征。返回 null 表示本地看不出问题。
  */
-fun obviousTokenIssue(raw: String): String? {
+sealed interface TokenIssue {
+    data object BearerPrefix : TokenIssue
+    data object LooksLikeUrl : TokenIssue
+    data object NonAscii : TokenIssue
+    data object HasWhitespace : TokenIssue
+    data class TooShort(val length: Int) : TokenIssue
+}
+
+fun obviousTokenIssue(raw: String): TokenIssue? {
     val token = raw.trim()
     if (token.isEmpty()) return null
     return when {
         // 带前缀是最常见的粘贴事故，先认它，否则会被下面的「含空白」截走
-        token.startsWith("Bearer ", ignoreCase = true) ->
-            "只填 Token 本身，不要带「Bearer 」前缀"
+        token.startsWith("Bearer ", ignoreCase = true) -> TokenIssue.BearerPrefix
 
         token.startsWith("http://", ignoreCase = true) ||
-            token.startsWith("https://", ignoreCase = true) ->
-            "这是一个链接，不是 Token；到 mineru.net 的 API 管理页复制 Token"
+            token.startsWith("https://", ignoreCase = true) -> TokenIssue.LooksLikeUrl
 
-        token.any { it.code > 0x7F } ->
-            "Token 里出现了中文或全角字符，检查是否复制串行"
+        token.any { it.code > 0x7F } -> TokenIssue.NonAscii
 
-        token.any { it.isWhitespace() } ->
-            "Token 中间有空白或换行，多半只复制到了一部分"
+        token.any { it.isWhitespace() } -> TokenIssue.HasWhitespace
 
-        token.length < MIN_TOKEN_LENGTH ->
-            "只有 ${token.length} 位，Token 一般更长，可能没复制完整"
+        token.length < MIN_TOKEN_LENGTH -> TokenIssue.TooShort(token.length)
 
         else -> null
     }
@@ -239,14 +248,6 @@ data class SettingsUiState(
     val chatProfileId: String? = null
 ) {
     val isDirty: Boolean get() = form != SettingsForm.from(saved)
-
-    /**
-     * 外观（主题/语言）是否有未保存修改。根列表的保存栏只为它出现——
-     * 外观是唯一在根列表上改的东西；子页改出来的脏标记带回根列表展示，
-     * 看起来就像「保存按钮遗留在外面」。
-     */
-    val appearanceDirty: Boolean
-        get() = form.themeMode != saved.themeMode || form.appLanguage != saved.appLanguage
 
     val atRoot: Boolean get() = section.isRoot
 
@@ -296,82 +297,8 @@ data class SettingsUiState(
 
     val canSave: Boolean get() = isDirty && !saving
 
-    /** 已落盘的 Token 只露出首尾，用来确认「存进去的是哪一把」。 */
-    val savedTokenSummary: String
-        get() = if (saved.mineruToken.isBlank()) {
-            "未保存 Token"
-        } else {
-            "已保存：${maskSecret(saved.mineruToken)}"
-        }
-
-    // ---- 根列表上的四行摘要：让「哪一块还没配好」一眼可见，不用逐页点进去 ----
-
-    val parserSummary: String
-        get() = "${form.parserKind.label} · ${form.defaultModel.label} · ${form.downloadMode.label}"
-
-    val tokenSummary: String
-        get() = when {
-            form.mineruToken.isBlank() -> "未配置，只能走轻量解析"
-            form.mineruToken != saved.mineruToken -> "已修改，尚未保存"
-            else -> "已保存 ${maskSecret(saved.mineruToken)}"
-        }
-
-    val translatorSummary: String
-        get() = if (form.translatorReady) {
-            "${translatorProvider.label} · ${form.translatorModel}"
-        } else {
-            "未配置完成，翻译与对话都不可用"
-        }
-
-    val chatSummary: String
-        get() = when {
-            form.chatModel.isBlank() && chatFollowsTranslator -> "跟随翻译服务"
-            form.chatModel.isBlank() -> "未填模型名"
-            chatFollowsTranslator -> "${chatProvider.label} · ${form.chatModel}"
-            else -> "${chatProvider.label} · ${form.chatModel}"
-        }
-
-    /** 根列表底部的一句话结论：现在能不能用精准解析。 */
-    val readiness: String
-        get() = when {
-            form.mineruToken.isNotBlank() || saved.mineruToken.isNotBlank() ->
-                "精准解析已配置；Token 无效时会自动回落到轻量解析"
-
-            form.parserKind == ParserKind.LITE -> "当前固定使用轻量解析（免 Token、无图片）"
-
-            else -> "未配置 Token：导入时会自动使用轻量解析（≤10MB，无图片）"
-        }
-
-    /**
-     * Token 输入框唯一的一行提示。
-     *
-     * 优先级：最近一次检测的结论 > 本地能看出的明显错误 > 状态说明。
-     * 检测结果只对「检测时那一份输入」有意义，所以改了 Token 之后由 ViewModel 把结论收回。
-     */
-    val tokenHint: FieldHint
-        get() {
-            val tokenProbe = probe.takeIf { it.target == ProbeTarget.TOKEN }
-            return when (tokenProbe) {
-                is SettingsProbe.Running -> FieldHint(FieldTone.NEUTRAL, "正在检测 Token…")
-
-                is SettingsProbe.Success -> FieldHint(FieldTone.POSITIVE, tokenProbe.message)
-
-                is SettingsProbe.Failure -> FieldHint(FieldTone.NEGATIVE, tokenProbe.message)
-
-                else -> obviousTokenIssue(form.mineruToken)?.let { FieldHint(FieldTone.NEGATIVE, it) }
-                    ?: FieldHint(
-                        FieldTone.NEUTRAL,
-                        when {
-                            form.mineruToken.isBlank() ->
-                                "未填写：只能用免 Token 的轻量解析（可在 mineru.net/apiManage 创建）"
-
-                            form.mineruToken != saved.mineruToken -> "尚未保存，点右侧按钮可先检测"
-
-                            else -> savedTokenSummary
-                        }
-                    )
-            }
-        }
+    // 根列表的四行摘要与 Token 提示都涉及资源文案，已在 SettingsScreen 里
+    // 用 @Composable 解析（stringResource 才能跟随界面语言）。
 }
 
 /** 用户动作。界面只发意图，不直接改状态。 */
@@ -383,6 +310,7 @@ sealed interface SettingsIntent {
     data class LanguageChanged(val value: String) : SettingsIntent
     data class ThemeModeChanged(val value: ThemeMode) : SettingsIntent
     data class AppLanguageChanged(val value: AppLanguage) : SettingsIntent
+    data class PaletteChanged(val value: AppPalette) : SettingsIntent
     data class OcrChanged(val value: Boolean) : SettingsIntent
     data class FormulaChanged(val value: Boolean) : SettingsIntent
     data class TableChanged(val value: Boolean) : SettingsIntent
@@ -416,6 +344,9 @@ sealed interface SettingsIntent {
     data object DismissProbe : SettingsIntent
 
     data object Save : SettingsIntent
+
+    /** 把已生效的配置连同两份服务商方案导出成 JSON，落到系统下载目录。 */
+    data object ExportConfig : SettingsIntent
     /** 放弃草稿，回到已保存的那一份。 */
     data object Revert : SettingsIntent
 
@@ -434,9 +365,9 @@ sealed interface SettingsEffect {
     data object NavigateBack : SettingsEffect
 }
 
-/** `sk-abcdef1234567890` → `sk-a••••7890`。 */
+/** `sk-abcdef1234567890` → `sk-a••••7890`；空串返回空串，占位文案由调用方出。 */
 fun maskSecret(value: String): String = when {
-    value.isBlank() -> "未保存"
+    value.isBlank() -> ""
     value.length <= 8 -> "••••"
     else -> value.take(4) + "••••" + value.takeLast(4)
 }

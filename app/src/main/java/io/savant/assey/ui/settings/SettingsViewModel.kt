@@ -7,17 +7,26 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.savant.assey.R
+import io.savant.assey.core.nowMillis
 import io.savant.assey.core.userMessage
+import io.savant.assey.core.net.AppJson
 import io.savant.assey.data.chat.ChatApi
+import io.savant.assey.data.export.ConfigExport
+import io.savant.assey.data.export.Exporter
+import io.savant.assey.data.export.toProfileExport
+import io.savant.assey.data.export.toSettingsExport
 import io.savant.assey.data.parser.MineruTokenChecker
 import io.savant.assey.data.store.ProviderProfileStore
 import io.savant.assey.data.store.SettingsStore
 import io.savant.assey.data.translate.TranslatorFactory
 import io.savant.assey.domain.AppLanguage
+import io.savant.assey.domain.AppPalette
 import io.savant.assey.domain.ChatMessage
 import io.savant.assey.domain.ChatRequest
 import io.savant.assey.domain.ChatRole
 import io.savant.assey.domain.ProfileKind
+import io.savant.assey.domain.Settings
 import io.savant.assey.domain.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +59,8 @@ class SettingsViewModel @Inject constructor(
     private val profiles: ProviderProfileStore,
     private val tokenChecker: MineruTokenChecker,
     private val translatorFactory: TranslatorFactory,
-    private val chatApi: ChatApi
+    private val chatApi: ChatApi,
+    private val exporter: Exporter
 ) : ViewModel() {
 
     private val initial = store.snapshot()
@@ -112,8 +122,11 @@ class SettingsViewModel @Inject constructor(
             is SettingsIntent.DownloadModeChanged -> editForm { it.copy(downloadMode = intent.value) }
             is SettingsIntent.DefaultModelChanged -> editForm { it.copy(defaultModel = intent.value) }
             is SettingsIntent.LanguageChanged -> editForm { it.copy(language = intent.value) }
-            is SettingsIntent.ThemeModeChanged -> editForm { it.copy(themeMode = intent.value) }
-            is SettingsIntent.AppLanguageChanged -> editForm { it.copy(appLanguage = intent.value) }
+            is SettingsIntent.ThemeModeChanged -> applyAppearance { it.copy(themeMode = intent.value) }
+            is SettingsIntent.AppLanguageChanged ->
+                applyAppearance { it.copy(appLanguage = intent.value) }
+
+            is SettingsIntent.PaletteChanged -> applyAppearance { it.copy(palette = intent.value) }
             is SettingsIntent.OcrChanged -> editForm { it.copy(isOcr = intent.value) }
             is SettingsIntent.FormulaChanged -> editForm { it.copy(enableFormula = intent.value) }
             is SettingsIntent.TableChanged -> editForm { it.copy(enableTable = intent.value) }
@@ -169,6 +182,7 @@ class SettingsViewModel @Inject constructor(
             SettingsIntent.DismissProbe -> _state.update { it.copy(probe = SettingsProbe.Idle) }
 
             SettingsIntent.Save -> save()
+            SettingsIntent.ExportConfig -> exportConfig()
             SettingsIntent.Revert -> _state.update {
                 it.copy(form = SettingsForm.from(it.saved), probe = SettingsProbe.Idle)
             }
@@ -200,22 +214,16 @@ class SettingsViewModel @Inject constructor(
         if (saveJob?.isActive == true) return
         val current = _state.value
         if (!current.isDirty) {
-            emit(SettingsEffect.Message("没有需要保存的修改"))
+            emit(SettingsEffect.Message(context.getString(R.string.effect_no_changes)))
             return
         }
         val next = current.form.toSettings()
-        val languageChanged = next.appLanguage != current.saved.appLanguage
         saveJob = viewModelScope.launch {
             _state.update { it.copy(saving = true) }
             val result = runCatching {
                 // 写 prefs 与 Keystore 加密都是阻塞 IO
                 withContext(Dispatchers.IO) { store.update { next } }
                 next
-            }
-            // 语言是系统侧的 per-app 设置，落盘成功后同步给 LocaleManager：
-            // 交给系统重建 Activity 并按新 locale 解析资源，冷启动也由系统自动恢复
-            if (result.isSuccess && languageChanged) {
-                applyLanguage(next.appLanguage)
             }
             // 成功时把清洗后的值写回草稿：否则输入框里的首尾空白会让「脏」永远为真
             _state.update {
@@ -229,12 +237,37 @@ class SettingsViewModel @Inject constructor(
             emit(
                 SettingsEffect.Message(
                     result.fold(
-                        onSuccess = { "设置已保存，立即生效" },
-                        onFailure = { "保存失败：${it.userMessage()}" }
+                        onSuccess = { context.getString(R.string.effect_saved) },
+                        onFailure = { context.getString(R.string.effect_save_failed, it.userMessage()) }
                     )
                 )
             )
         }
+    }
+
+    /**
+     * 外观三档（配色 / 深色模式 / 语言）**选完立即生效**，不走「改草稿 → 保存」流程。
+     *
+     * [SettingsStore.update] 先更新内存（界面当帧拿到新值）再异步落盘；
+     * 草稿同步跟上，避免外观字段在新旧快照之间造成假脏标记。
+     * 语言另外同步给系统 per-app locale：Activity 由系统重建，冷启动也由系统恢复。
+     */
+    private fun applyAppearance(block: (Settings) -> Settings) {
+        val saved = _state.value.saved
+        val next = block(saved)
+        if (next == saved) return
+        _state.update { current ->
+            current.copy(
+                saved = next,
+                form = current.form.copy(
+                    themeMode = next.themeMode,
+                    appLanguage = next.appLanguage,
+                    palette = next.palette
+                )
+            )
+        }
+        store.update { next }
+        if (next.appLanguage != saved.appLanguage) applyLanguage(next.appLanguage)
     }
 
     private fun applyLanguage(language: AppLanguage) {
@@ -248,10 +281,41 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 配置导出：把「已保存生效」的那一份配置（不是草稿）连同两份服务商方案
+     * 写成 JSON，落到系统下载目录。方案里的 Key 是密文存储，导出前先解密——
+     * 带上 Key 才能真正换机即用，代价是导出文件本身要当密码保管。
+     */
+    private fun exportConfig() {
+        viewModelScope.launch {
+            try {
+                val config = ConfigExport(
+                    exportedAt = nowMillis().toEpochMilliseconds(),
+                    settings = _state.value.saved.toSettingsExport(),
+                    translatorProfiles = profiles.snapshot(ProfileKind.TRANSLATOR).map { profile ->
+                        profile.toProfileExport(profiles.revealKey(ProfileKind.TRANSLATOR, profile.id))
+                    },
+                    chatProfiles = profiles.snapshot(ProfileKind.CHAT).map { profile ->
+                        profile.toProfileExport(profiles.revealKey(ProfileKind.CHAT, profile.id))
+                    }
+                )
+                val json = AppJson.encodeToString(config)
+                val name = withContext(Dispatchers.IO) { exporter.exportConfig(json) }
+                emit(SettingsEffect.Message(context.getString(R.string.toast_saved_to, name)))
+            } catch (e: Throwable) {
+                emit(
+                    SettingsEffect.Message(
+                        context.getString(R.string.toast_export_failed, e.userMessage())
+                    )
+                )
+            }
+        }
+    }
+
     private fun testToken() {
         val token = _state.value.form.mineruToken.trim()
         if (token.isEmpty()) {
-            emit(SettingsEffect.Message("先填 Token，再测试"))
+            emit(SettingsEffect.Message(context.getString(R.string.effect_fill_token)))
             return
         }
         probeJob?.cancel()
@@ -263,10 +327,16 @@ class SettingsViewModel @Inject constructor(
                 it.copy(
                     probe = result.fold(
                         onSuccess = {
-                            SettingsProbe.Success(ProbeTarget.TOKEN, "Token 有效，可以使用精准解析")
+                            SettingsProbe.Success(
+                                ProbeTarget.TOKEN,
+                                context.getString(R.string.probe_token_ok)
+                            )
                         },
                         onFailure = {
-                            SettingsProbe.Failure(ProbeTarget.TOKEN, "Token 校验失败：${it.userMessage()}")
+                            SettingsProbe.Failure(
+                                ProbeTarget.TOKEN,
+                                context.getString(R.string.probe_token_fail, it.userMessage())
+                            )
                         }
                     )
                 )
@@ -290,11 +360,17 @@ class SettingsViewModel @Inject constructor(
                         translator.translate(SAMPLE_SENTENCE, "中文") { _, _ -> }
                     }
                 }
-                SettingsProbe.Success(ProbeTarget.TRANSLATOR, "翻译服务可用，示例：$output")
+                SettingsProbe.Success(
+                    ProbeTarget.TRANSLATOR,
+                    context.getString(R.string.probe_translator_ok, output)
+                )
             } catch (e: Throwable) {
                 // 页面销毁导致的取消不是失败结论，交回给取消逻辑
                 if (e is CancellationException) throw e
-                SettingsProbe.Failure(ProbeTarget.TRANSLATOR, "翻译服务不可用：${e.userMessage()}")
+                SettingsProbe.Failure(
+                    ProbeTarget.TRANSLATOR,
+                    context.getString(R.string.probe_translator_fail, e.userMessage())
+                )
             }
             _state.update { it.copy(probe = probe) }
         }
@@ -312,7 +388,7 @@ class SettingsViewModel @Inject constructor(
         // 与 ChatViewModel 的取值规则保持一致：留空回落到翻译服务的地址与 Key
         val baseUrl = form.chatBaseUrl.trim().ifBlank { form.translatorBaseUrl.trim() }
         if (baseUrl.isEmpty() || form.chatModel.isBlank()) {
-            emit(SettingsEffect.Message("先填对话的端点与模型名，再测试"))
+            emit(SettingsEffect.Message(context.getString(R.string.effect_fill_chat)))
             return
         }
         probeJob?.cancel()
@@ -335,11 +411,14 @@ class SettingsViewModel @Inject constructor(
                 }
                 SettingsProbe.Success(
                     ProbeTarget.CHAT,
-                    "对话服务可用，模型回复：${reply.trim().take(60)}"
+                    context.getString(R.string.probe_chat_ok, reply.trim().take(60))
                 )
             } catch (e: Throwable) {
                 if (e is CancellationException) throw e
-                SettingsProbe.Failure(ProbeTarget.CHAT, "对话服务不可用：${e.userMessage()}")
+                SettingsProbe.Failure(
+                    ProbeTarget.CHAT,
+                    context.getString(R.string.probe_chat_fail, e.userMessage())
+                )
             }
             _state.update { it.copy(probe = probe) }
         }
@@ -355,7 +434,7 @@ class SettingsViewModel @Inject constructor(
         val form = _state.value.form
         val baseUrl = form.chatBaseUrl.trim().ifBlank { form.translatorBaseUrl.trim() }
         if (baseUrl.isEmpty()) {
-            emit(SettingsEffect.Message("先填 Base URL，再读模型列表"))
+            emit(SettingsEffect.Message(context.getString(R.string.effect_fill_base_url)))
             return
         }
         if (modelsJob?.isActive == true) return
@@ -376,12 +455,14 @@ class SettingsViewModel @Inject constructor(
                     result.fold(
                         onSuccess = { models ->
                             if (models.isEmpty()) {
-                                "端点没有返回任何模型"
+                                context.getString(R.string.probe_models_empty)
                             } else {
-                                "读到 ${models.size} 个模型，点模型框选择"
+                                context.getString(R.string.probe_models_found, models.size)
                             }
                         },
-                        onFailure = { "读取模型列表失败：${it.userMessage()}" }
+                        onFailure = {
+                            context.getString(R.string.probe_models_fail, it.userMessage())
+                        }
                     )
                 )
             )
@@ -442,7 +523,7 @@ class SettingsViewModel @Inject constructor(
             else it.copy(chatProfileId = id)
         }
         val savedName = profiles.profile(kind, id)?.name.orEmpty()
-        emit(SettingsEffect.Message("已保存方案「$savedName」，应用后记得保存设置"))
+        emit(SettingsEffect.Message(context.getString(R.string.effect_profile_saved, savedName)))
     }
 
     /** 应用方案：端点/模型/Key（对话还有协议）整体写回草稿，等用户按「保存设置」落盘。 */
@@ -484,7 +565,7 @@ class SettingsViewModel @Inject constructor(
                 )
             }
         }
-        emit(SettingsEffect.Message("已应用方案「${profile.name}」，记得保存设置"))
+        emit(SettingsEffect.Message(context.getString(R.string.effect_profile_applied, profile.name)))
     }
 
     private fun deleteProfile(kind: ProfileKind, id: String) {
@@ -501,7 +582,7 @@ class SettingsViewModel @Inject constructor(
                 else -> it
             }
         }
-        emit(SettingsEffect.Message("已删除方案「$name」"))
+        emit(SettingsEffect.Message(context.getString(R.string.effect_profile_deleted, name)))
     }
 
     private fun emit(effect: SettingsEffect) {
