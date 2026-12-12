@@ -3,6 +3,7 @@ package io.savant.assey.data.store
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import io.savant.assey.core.newId
 import io.savant.assey.core.net.AppJson
 import io.savant.assey.domain.ChatProtocol
 import io.savant.assey.domain.ProfileKind
@@ -16,8 +17,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.builtins.ListSerializer
-import java.util.UUID
 
 /**
  * 服务商配置方案的存储：翻译与对话各一份清单，JSON 落盘在独立的 profiles DataStore 里。
@@ -72,7 +71,7 @@ class ProviderProfileStore(
         apiKey: String,
         protocol: ChatProtocol? = null
     ): String {
-        val id = UUID.randomUUID().toString()
+        val id = newId()
         val purpose = if (kind == ProfileKind.CHAT) AAD_CHAT_KEY else AAD_API_KEY
         val profile = ProviderProfile(
             id = id,
@@ -107,21 +106,18 @@ class ProviderProfileStore(
         }
         scope.launch {
             store.edit { prefs ->
-                prefs[KEY_TRANSLATOR] = AppJson.encodeToString(
-                    ListSerializer(ProviderProfile.serializer()), _translator.value
-                )
-                prefs[KEY_CHAT] = AppJson.encodeToString(
-                    ListSerializer(ProviderProfile.serializer()), _chat.value
-                )
+                // 注意用 reified 重载：KSP2 的解析器看不到 serialization 编译器插件生成的
+                // .serializer()（Room3 处理器做全量解析时会把这里报成 Unresolved），显式
+                // ListSerializer 路线在 KSP 阶段必炸；reified 走运行时 serializer(typeOf()) 不受影响
+                prefs[KEY_TRANSLATOR] = AppJson.encodeToString(_translator.value)
+                prefs[KEY_CHAT] = AppJson.encodeToString(_chat.value)
             }
         }
     }
 
     private fun decode(raw: String?): List<ProviderProfile> =
         raw?.let {
-            runCatching {
-                AppJson.decodeFromString(ListSerializer(ProviderProfile.serializer()), it)
-            }.getOrNull()
+            runCatching { AppJson.decodeFromString<List<ProviderProfile>>(it) }.getOrNull()
         }.orEmpty()
 
     private fun defaultName(kind: ProfileKind): String = when (kind) {

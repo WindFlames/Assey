@@ -1,7 +1,7 @@
 package io.savant.assey.data.chat
 
 import android.content.Context
-import androidx.room.withTransaction
+import androidx.room3.withWriteTransaction
 import io.savant.assey.core.net.AppJson
 import io.savant.assey.core.nowMillis
 import io.savant.assey.domain.ChatSession
@@ -96,7 +96,7 @@ class ChatStore(context: Context, private val db: ChatDatabase) {
         val snapshot = _sessions.value.filter { it.id in ids }
         if (snapshot.isEmpty()) return
         runCatching {
-            db.withTransaction {
+            db.withWriteTransaction {
                 snapshot.forEach { session ->
                     db.chatDao().replaceSession(session.toRow(), session.toMessageRows())
                 }
@@ -123,7 +123,7 @@ class ChatStore(context: Context, private val db: ChatDatabase) {
             emptyList()
         }
         if (migrated.isNotEmpty()) {
-            db.withTransaction {
+            db.withWriteTransaction {
                 migrated.forEach { session ->
                     db.chatDao().replaceSession(session.toRow(), session.toMessageRows())
                 }

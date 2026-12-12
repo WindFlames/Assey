@@ -9,6 +9,8 @@ plugins {
     // Hilt 的注解处理器走 KSP：AGP 9 用内置 Kotlin 编译，没有 kapt 的生存空间
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    // Room3 的 schema 导出走官方 Gradle 插件：版本目录里 alias(libs.plugins.room3)
+    alias(libs.plugins.room3)
 }
 
 // CI 打 tag 时用 -PappVersionName=1.2.3 -PappVersionCode=42 覆盖；本地构建用默认值。
@@ -64,22 +66,14 @@ android {
     buildTypes {
         release {
             optimization {
-                // 只开总开关，不要设 packageScope。
-                // packageScope 是「还没上 R8 的应用渐进迁移」用的实验功能，只对列出的包
-                // 做压缩/混淆，其余代码原样保留。官方明说已经在用 R8 的应用不该用它。
                 enable = true
+//                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
                 keepRules {
-                    // 新 DSL 默认不再带 AGP 内置的 Android keep 规则，这里显式打开。
                     includeDefault = true
                 }
             }
             // 有发布密钥就用发布密钥；没有时退回 debug 签名，保证 APK 仍可直接安装。
             signingConfig = signingConfigs.findByName("release")
-                ?: signingConfigs.findByName("debug")
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
         }
     }
 
@@ -108,11 +102,24 @@ kotlin {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
     }
 }
+
+// 数据库 schema 随版本导出到 schemas/，与 chat.db 的结构演进记录一起进版本库：
+// 以后改表结构时靠它验证兼容性、生成迁移测试，老用户的数据才不会出意外。
+room3 {
+    schemaDirectory("$projectDir/schemas")
+}
+
+// 注意：AGP 9 的内置 Kotlin 注册的 kspDebugKotlin 不再是 KSP 插件自己的 KspAATask 类型，
+// room3 Gradle 插件按类匹配的参数接线会落空（编译器收不到 schemaInput 参数，schema 不导出）。
+// 这里直接传经典的 room.schemaLocation，由 Room 编译器自己把 schema JSON 写进 schemas/。
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.compose.material3.adaptive.nav.suite)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
@@ -135,10 +142,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.tink.android)
-    // 对话历史记录的本地库：Entity/DAO 编译期生成实现，编译器接在 KSP 上
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
+    // 会话历史记录的本地库：Room 3（新包 androidx.room3，Kotlin 优先），Entity/DAO 编译期生成实现
+    implementation(libs.androidx.room3.runtime)
+    ksp(libs.androidx.room3.compiler)
     // Markdown 渲染交给 huarangmeng：CommonMark 全量 + GFM + 代码高亮 + LaTeX + 流式
     implementation(libs.markdown.renderer)
     // Markdown 的图片插槽自己实现：相对路径要先按 md 所在目录解析，再交给 Coil

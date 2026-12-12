@@ -1,18 +1,18 @@
 package io.savant.assey.data.chat
 
-import androidx.room.Dao
-import androidx.room.Database
-import androidx.room.Embedded
-import androidx.room.Entity
-import androidx.room.ForeignKey
-import androidx.room.Index
-import androidx.room.Insert
-import androidx.room.PrimaryKey
-import androidx.room.Query
-import androidx.room.Relation
-import androidx.room.RoomDatabase
-import androidx.room.Transaction
-import androidx.room.Upsert
+import androidx.room3.Dao
+import androidx.room3.Database
+import androidx.room3.Embedded
+import androidx.room3.Entity
+import androidx.room3.ForeignKey
+import androidx.room3.Index
+import androidx.room3.Insert
+import androidx.room3.PrimaryKey
+import androidx.room3.Query
+import androidx.room3.Relation
+import androidx.room3.RoomDatabase
+import androidx.room3.Transaction
+import androidx.room3.Upsert
 import io.savant.assey.domain.ChatMessage
 import io.savant.assey.domain.ChatRole
 import io.savant.assey.domain.ChatSession
@@ -62,7 +62,8 @@ data class ChatMessageEntity(
 /** 一次查询带出会话及其全部消息，免得上层自己拼。 */
 data class SessionWithMessages(
     @Embedded val session: ChatSessionEntity,
-    @Relation(parentColumn = "id", entityColumn = "sessionId")
+    // Room3 的 @Relation 参数改成了复数数组（parentColumns/entityColumns），语义同 Room2 的单数形式
+    @Relation(parentColumns = ["id"], entityColumns = ["sessionId"])
     val messages: List<ChatMessageEntity>
 )
 
@@ -100,7 +101,9 @@ interface ChatDao {
 @Database(
     entities = [ChatSessionEntity::class, ChatMessageEntity::class],
     version = 1,
-    exportSchema = false
+    // schema JSON 导到 schemas/（Room3 Gradle 插件的 schemaDirectory）：改表结构时
+    // 靠这些文件核对兼容性、写迁移测试，别再关掉
+    exportSchema = true
 )
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao

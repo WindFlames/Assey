@@ -7,7 +7,7 @@ espressoCore = "3.7.0"
 lifecycleRuntimeKtx = "2.11.1"
 activityCompose = "1.13.0"
 kotlin = "2.4.21"
-composeBom = "2026.11.01"
+composeBom = "2026.12.00"
 okhttp = "5.5.1"
 coroutines = "1.11.0"
 serialization = "1.13.0"
@@ -24,8 +24,9 @@ coil = "3.6.3"
 retrofit = "3.0.0"
 material3 = "1.5.0"
 kotlinxDatetime = "0.7.0"
-# 会话历史记录改用 Room 持久化；2.8.x 起编译器走 KSP2，与项目里的 KSP 2.3.14 匹配
-room = "2.8.5"
+# 会话历史记录：Room 3（新包 androidx.room3，Kotlin 优先）；3.0.3 为最新稳定版，
+# 生成的 OpenDelegate 带 legacyIdentityHash，2.x 建的库直接打开、数据不动
+room3 = "3.0.3"
 dataSaverCore = "1.2.4"
 datastoreVersion = "1.3.0"
 dataSaverDataStorePreferences = "1.2.4"
@@ -48,7 +49,8 @@ androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "u
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
-androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+# 自适应导航套件：NavigationSuiteScaffold 按窗口尺寸切底栏/侧栏，版本由 compose-bom 管理
+androidx-compose-material3-adaptive-nav-suite = { group = "androidx.compose.material3", name = "material3-adaptive-navigation-suite" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-sse = { group = "com.squareup.okhttp3", name = "okhttp-sse", version.ref = "okhttp" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
@@ -64,10 +66,8 @@ converter-kotlinx-serialization = { group = "com.squareup.retrofit2", name = "co
 # 设置与冷启动标记的存储：替代 SharedPreferences，读写都走 Flow，且自带旧数据迁移
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 androidx-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
-androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
-androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
-androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
-kotlinx-datetime = { group = "org.jetbrains.kotlinx", name = "kotlinx-datetime", version.ref = "kotlinxDatetime" }
+androidx-room3-runtime = { group = "androidx.room3", name = "room3-runtime", version.ref = "room3" }
+androidx-room3-compiler = { group = "androidx.room3", name = "room3-compiler", version.ref = "room3" }
 data-saver-core = { group = "io.github.funnysaltyfish", name = "data-saver-core", version.ref = "dataSaverCore" }
 androidx-datastore = { group = "androidx.datastore", name = "datastore", version.ref = "datastoreVersion" }
 data-saver-data-store-preferences = { group = "io.github.funnysaltyfish", name = "data-saver-data-store-preferences", version.ref = "dataSaverDataStorePreferences" }
@@ -78,3 +78,5 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+# Room3 Gradle 插件：负责把 schema JSON 输出目录接进编译任务（room3 { schemaDirectory(...) }）
+room3 = { id = "androidx.room3", version.ref = "room3" }

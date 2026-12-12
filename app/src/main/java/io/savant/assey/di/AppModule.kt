@@ -1,7 +1,8 @@
 package io.savant.assey.di
 
 import android.content.Context
-import androidx.room.Room
+import androidx.room3.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -161,7 +162,10 @@ object AppModule {
     @Provides
     @Singleton
     fun chatDatabase(@ApplicationContext context: Context): ChatDatabase =
-        Room.databaseBuilder(context, ChatDatabase::class.java, "chat.db").build()
+        Room.databaseBuilder<ChatDatabase>(context, "chat.db")
+            // Room 3 全程跑在 SQLiteDriver 上；Android 端官方推荐显式给框架驱动
+            .setDriver(AndroidSQLiteDriver())
+            .build()
 
     @Provides
     @Singleton
