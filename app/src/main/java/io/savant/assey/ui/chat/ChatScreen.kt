@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,14 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,7 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,7 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -63,6 +52,7 @@ import io.savant.assey.domain.ChatMessage
 import io.savant.assey.domain.ChatSession
 import io.savant.assey.R
 import io.savant.assey.ui.ChatViewModel
+import io.savant.assey.ui.components.AsseySnackbarHost
 import io.savant.assey.ui.components.MarkdownBubble
 import io.savant.assey.ui.home.formatTime
 
@@ -73,7 +63,6 @@ import io.savant.assey.ui.home.formatTime
 fun ChatRoute(
     snackbarHost: SnackbarHostState,
     modelName: String,
-    bottomBar: @Composable () -> Unit,
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -93,19 +82,13 @@ fun ChatRoute(
         onDispose { viewModel.flush() }
     }
 
-    // 键盘弹出时把底栏让出来：输入栏和导航栏一起悬在键盘上会挤成一团
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-
     ChatScreen(
         state = state,
         modelName = modelName,
         onIntent = viewModel::onIntent,
-        snackbarHost = snackbarHost,
-        bottomBar = if (imeVisible) NoBottomBar else bottomBar
+        snackbarHost = snackbarHost
     )
 }
-
-private val NoBottomBar: @Composable () -> Unit = {}
 
 /**
  * 对话页：单会话视图 + 底部输入栏，历史会话放在底部抽屉里。
@@ -119,8 +102,7 @@ fun ChatScreen(
     state: ChatUiState,
     modelName: String,
     onIntent: (ChatIntent) -> Unit,
-    snackbarHost: SnackbarHostState,
-    bottomBar: @Composable () -> Unit = {}
+    snackbarHost: SnackbarHostState
 ) {
     val listState = rememberLazyListState()
 
@@ -136,7 +118,7 @@ fun ChatScreen(
                 title = {
                     Column {
                         Text(
-                            state.title,
+                            state.title ?: stringResource(R.string.row_chat_title),
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
@@ -149,16 +131,15 @@ fun ChatScreen(
                 },
                 actions = {
                     IconButton(onClick = { onIntent(ChatIntent.OpenHistory) }) {
-                        Icon(Icons.Default.History, contentDescription = stringResource(R.string.chat_history_title))
+                        Icon(painterResource(R.drawable.ic_history), contentDescription = stringResource(R.string.chat_history_title))
                     }
                     IconButton(onClick = { onIntent(ChatIntent.NewSession) }) {
-                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.cd_new_chat))
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.cd_new_chat))
                     }
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHost) },
-        bottomBar = bottomBar
+        snackbarHost = { AsseySnackbarHost(snackbarHost) }
     ) { padding ->
         Column(
             Modifier
@@ -279,7 +260,7 @@ private fun MessageBubble(
             if (message.content.isNotBlank()) {
                 TextButton(onClick = onCopy, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Icon(
-                        Icons.Default.ContentCopy,
+                        painterResource(R.drawable.ic_copy),
                         contentDescription = null,
                         modifier = Modifier.size(14.dp)
                     )
@@ -290,7 +271,7 @@ private fun MessageBubble(
             if (message.error) {
                 TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Icon(
-                        Icons.Default.Refresh,
+                        painterResource(R.drawable.ic_refresh),
                         contentDescription = null,
                         modifier = Modifier.size(14.dp)
                     )
@@ -332,7 +313,7 @@ private fun InputBar(
                 modifier = Modifier.padding(bottom = 4.dp)
             ) {
                 Icon(
-                    if (streaming) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
+                    painterResource(if (streaming) R.drawable.ic_stop_fill else R.drawable.ic_send_fill),
                     contentDescription = if (streaming) stringResource(R.string.cd_stop) else stringResource(R.string.cd_send)
                 )
             }
@@ -433,10 +414,10 @@ private fun HistorySheet(
                         )
                     }
                     IconButton(onClick = { onOpen(session.id) }) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.cd_open))
+                        Icon(painterResource(R.drawable.ic_arrow_right_s), contentDescription = stringResource(R.string.cd_open))
                     }
                     IconButton(onClick = { onDelete(session.id) }) {
-                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.cd_delete))
+                        Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.cd_delete))
                     }
                 }
             }

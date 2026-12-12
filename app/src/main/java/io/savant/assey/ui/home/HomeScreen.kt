@@ -25,14 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Description
+import androidx.annotation.DrawableRes
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -50,7 +43,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -69,6 +62,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,6 +78,7 @@ import io.savant.assey.domain.TaskRecord
 import io.savant.assey.domain.TaskStatus
 import io.savant.assey.R
 import io.savant.assey.ui.AppViewModel
+import io.savant.assey.ui.components.AsseySnackbarHost
 import io.savant.assey.ui.components.OptionMenuField
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -103,8 +98,7 @@ import kotlin.time.toJavaInstant
 @Composable
 fun HomeRoute(
     app: AppViewModel,
-    snackbarHost: SnackbarHostState,
-    bottomBar: @Composable () -> Unit
+    snackbarHost: SnackbarHostState
 ) {
     val state by app.home.collectAsState()
     val tasks by app.tasks.collectAsState()
@@ -115,8 +109,7 @@ fun HomeRoute(
         tasks = tasks,
         settings = settings,
         onIntent = app::onHomeIntent,
-        snackbarHost = snackbarHost,
-        bottomBar = bottomBar
+        snackbarHost = snackbarHost
     )
 }
 
@@ -127,8 +120,7 @@ fun HomeScreen(
     tasks: List<TaskRecord>,
     settings: Settings,
     onIntent: (HomeIntent) -> Unit,
-    snackbarHost: SnackbarHostState,
-    bottomBar: @Composable () -> Unit = {}
+    snackbarHost: SnackbarHostState
 ) {
     // 多选：一次挑好几份文档/图片，先落进待上传列表，由用户在列表里确认再开始
     val documentPicker = rememberLauncherForActivityResult(
@@ -148,7 +140,7 @@ fun HomeScreen(
                 title = {
                     Column {
                         Row {
-                            Text("Assey", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold)
                             Spacer(
                                 Modifier
                                     .size(8.dp)
@@ -168,8 +160,21 @@ fun HomeScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHost) },
-        bottomBar = bottomBar
+        snackbarHost = { AsseySnackbarHost(snackbarHost) },
+        // 导入入口从旧底栏胶囊挪进页面 Scaffold，各窗口尺寸下都摆在惯常位置
+        floatingActionButton = {
+            SmallFloatingActionButton(
+                onClick = { onIntent(HomeIntent.OpenSheet) },
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_add),
+                    contentDescription = stringResource(R.string.import_title)
+                )
+            }
+        }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -316,7 +321,7 @@ private fun TaskActionSheet(task: TaskRecord, onIntent: (HomeIntent) -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${task.status.label} · ${formatTime(task.createdAt)}",
+                stringResource(task.status.labelRes) + " · " + formatTime(task.createdAt),
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -324,13 +329,13 @@ private fun TaskActionSheet(task: TaskRecord, onIntent: (HomeIntent) -> Unit) {
         Spacer(Modifier.height(8.dp))
         ListItem(
             onClick = { onIntent(HomeIntent.StartRename) },
-            leadingContent = { Icon(Icons.Default.Edit, contentDescription = null) },
+            leadingContent = { Icon(painterResource(R.drawable.ic_edit), contentDescription = null) },
             supportingContent = { Text(stringResource(R.string.home_rename_desc)) },
             content = { Text(stringResource(R.string.action_rename)) }
         )
         ListItem(
             onClick = { onIntent(HomeIntent.RequestDelete(task.id)) },
-            leadingContent = { Icon(Icons.Default.DeleteOutline, contentDescription = null) },
+            leadingContent = { Icon(painterResource(R.drawable.ic_delete), contentDescription = null) },
             supportingContent = { Text(stringResource(R.string.home_delete_desc)) },
             colors = ListItemDefaults.colors(
                 headlineColor = MaterialTheme.colorScheme.error,
@@ -396,7 +401,7 @@ private fun ImportSheet(
         // 两个来源并排：文档是主用法，用实心按钮；图片入口弱一级
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ImportSourceButton(
-                icon = Icons.Default.Description,
+                iconRes = R.drawable.ic_file_text,
                 title = if (state.pending.isEmpty()) stringResource(R.string.import_pick_document)
                 else stringResource(R.string.import_pick_more),
                 subtitle = stringResource(R.string.import_pick_document_sub),
@@ -405,7 +410,7 @@ private fun ImportSheet(
                 modifier = Modifier.weight(1f)
             )
             ImportSourceButton(
-                icon = Icons.Default.Image,
+                iconRes = R.drawable.ic_image,
                 title = stringResource(R.string.import_pick_image),
                 subtitle = stringResource(R.string.import_pick_image_sub),
                 filled = false,
@@ -465,7 +470,7 @@ private fun ImportSheet(
 
 @Composable
 private fun ImportSourceButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    @DrawableRes iconRes: Int,
     title: String,
     subtitle: String,
     filled: Boolean,
@@ -474,7 +479,7 @@ private fun ImportSourceButton(
 ) {
     val content: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column {
                 Text(title, fontSize = 13.sp, maxLines = 1)
@@ -586,7 +591,7 @@ private fun PendingRow(file: PendingFile, onRemove: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            if (file.isImage) Icons.Default.Image else Icons.Default.Description,
+            painterResource(if (file.isImage) R.drawable.ic_image else R.drawable.ic_file_text),
             contentDescription = null,
             tint = tint,
             modifier = Modifier.size(18.dp)
@@ -615,7 +620,7 @@ private fun PendingRow(file: PendingFile, onRemove: () -> Unit) {
         }
         IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
             Icon(
-                Icons.Default.Close,
+                painterResource(R.drawable.ic_close),
                 contentDescription = stringResource(R.string.cd_remove_pending),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)
@@ -643,13 +648,13 @@ private fun OptionsSection(state: HomeUiState, onIntent: (HomeIntent) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.options_title), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        state.options.summary,
+                        optionsSummary(state.options),
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Icon(
-                    if (state.advancedOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    painterResource(if (state.advancedOpen) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
                     contentDescription = if (state.advancedOpen) stringResource(R.string.cd_collapse)
                     else stringResource(R.string.cd_expand)
                 )
@@ -764,7 +769,7 @@ private fun TaskRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    Icons.Default.DeleteOutline,
+                    painterResource(R.drawable.ic_delete),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onErrorContainer
                 )
@@ -865,11 +870,20 @@ private fun taskSubtitle(task: TaskRecord): String? = when {
     else -> null
 }
 
+/** 导入面板收起时的选项一句话概括；文案走资源，跟随界面语言。 */
+@Composable
+private fun optionsSummary(options: ImportOptionsDraft): String = stringResource(
+    R.string.options_summary_fmt,
+    options.model.label,
+    stringResource(if (options.enableFormula) R.string.state_on else R.string.state_off),
+    stringResource(if (options.enableTable) R.string.state_on else R.string.state_off)
+)
+
 @Composable
 fun StatusBadge(task: TaskRecord) {
     val color = statusColor(task.status)
     Text(
-        text = task.status.label,
+        text = stringResource(task.status.labelRes),
         fontSize = 10.sp,
         color = color,
         fontWeight = FontWeight.Medium,

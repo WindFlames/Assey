@@ -14,15 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Article
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,7 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +51,7 @@ import io.savant.assey.domain.TaskStatus
 import io.savant.assey.domain.TranslateStatus
 import io.savant.assey.ui.AppViewModel
 import io.savant.assey.ui.PublicationState
+import io.savant.assey.ui.components.AsseySnackbarHost
 import io.savant.assey.ui.components.MarkdownDocument
 import io.savant.assey.ui.components.PillSwitch
 import io.savant.assey.ui.components.PillSwitchOption
@@ -107,19 +99,19 @@ fun TaskScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = { onIntent(TaskIntent.Back) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.cd_back))
                     }
                 },
                 actions = {
                     if (task != null) {
                         IconButton(onClick = { onIntent(TaskIntent.RequestDelete) }) {
-                            Icon(Icons.Default.DeleteOutline, contentDescription = stringResource(R.string.cd_delete_task))
+                            Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.cd_delete_task))
                         }
                     }
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHost) }
+        snackbarHost = { AsseySnackbarHost(snackbarHost) }
     ) { padding ->
         if (task == null) {
             Box(
@@ -205,7 +197,10 @@ private fun RunningContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        task.displayStatus,
+                        task.displayStatus(
+                            stringResource(task.status.labelRes),
+                            stringResource(TaskStatus.TRANSLATING.labelRes)
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f)
                     )
@@ -320,7 +315,7 @@ private fun FailedContent(task: TaskRecord, onIntent: (TaskIntent) -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = { onIntent(TaskIntent.Retry) }) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(painterResource(R.drawable.ic_refresh), contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.action_retry_parse))
             }
@@ -502,8 +497,8 @@ private fun publishedLabel(path: String?): String =
  */
 @Composable
 private fun contentSwitchOptions() = listOf(
-    PillSwitchOption(stringResource(R.string.tab_original), Icons.AutoMirrored.Outlined.Article),
-    PillSwitchOption(stringResource(R.string.tab_translated), Icons.Outlined.Translate)
+    PillSwitchOption(stringResource(R.string.tab_original), R.drawable.ic_article),
+    PillSwitchOption(stringResource(R.string.tab_translated), R.drawable.ic_translate)
 )
 
 @Composable
@@ -516,7 +511,7 @@ private fun ActionRow(translated: Boolean, onIntent: (TaskIntent) -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         TextButton(onClick = { onIntent(TaskIntent.ExportMarkdown) }) {
-            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(painterResource(R.drawable.ic_download), contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text(
                 if (translated) stringResource(R.string.action_export_md_translated)
@@ -524,17 +519,17 @@ private fun ActionRow(translated: Boolean, onIntent: (TaskIntent) -> Unit) {
             )
         }
         TextButton(onClick = { onIntent(TaskIntent.ExportZip) }) {
-            Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(painterResource(R.drawable.ic_folder_zip), contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text(stringResource(R.string.action_export_zip), fontSize = 12.sp)
         }
         TextButton(onClick = { onIntent(TaskIntent.ShareMarkdown) }) {
-            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(painterResource(R.drawable.ic_share), contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text(stringResource(R.string.action_share), fontSize = 12.sp)
         }
         TextButton(onClick = { onIntent(TaskIntent.Retranslate) }) {
-            Icon(Icons.Outlined.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(painterResource(R.drawable.ic_translate), contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
             Text(stringResource(R.string.action_retranslate), fontSize = 12.sp)
         }

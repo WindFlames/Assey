@@ -19,15 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.Tune
+import androidx.annotation.DrawableRes
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -47,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -64,7 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -74,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.savant.assey.domain.AppLanguage
+import io.savant.assey.domain.AppPalette
 import io.savant.assey.domain.ChatProtocol
 import io.savant.assey.domain.DownloadMode
 import io.savant.assey.domain.MineruModel
@@ -83,6 +75,7 @@ import io.savant.assey.domain.ProfileKind
 import io.savant.assey.domain.ProviderProfile
 import io.savant.assey.domain.ThemeMode
 import io.savant.assey.R
+import io.savant.assey.ui.components.AsseySnackbarHost
 import io.savant.assey.ui.components.MenuFieldRow
 import io.savant.assey.ui.components.ModelMenuField
 import io.savant.assey.ui.components.OptionMenuField
@@ -97,7 +90,6 @@ import io.savant.assey.ui.components.OptionMenuField
 fun SettingsRoute(
     snackbarHost: SnackbarHostState,
     onBack: () -> Unit,
-    bottomBar: @Composable () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -115,8 +107,7 @@ fun SettingsRoute(
         state = state,
         onIntent = viewModel::onIntent,
         onBack = { viewModel.onIntent(SettingsIntent.Back) },
-        snackbarHost = snackbarHost,
-        bottomBar = bottomBar
+        snackbarHost = snackbarHost
     )
 }
 
@@ -126,8 +117,7 @@ fun SettingsScreen(
     state: SettingsUiState,
     onIntent: (SettingsIntent) -> Unit,
     onBack: () -> Unit,
-    snackbarHost: SnackbarHostState,
-    bottomBar: @Composable () -> Unit = {}
+    snackbarHost: SnackbarHostState
 ) {
     // 子页要能返回列表，列表上有未保存修改时返回要先确认——统一交给 Back 处理，
     // 系统返回键与顶栏返回走同一条路
@@ -140,7 +130,7 @@ fun SettingsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(state.section.title)
+                        Text(stringResource(state.section.titleRes))
                         if (state.isDirty) {
                             Text(
                                 stringResource(R.string.settings_dirty),
@@ -154,14 +144,15 @@ fun SettingsScreen(
                     // 根列表本身是一级页，回首页交给底栏；只有进到子节或改过参数时才需要返回箭头
                     if (!state.atRoot || state.isDirty) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
+                            Icon(
+                                painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.cd_back))
                         }
                     }
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHost) },
-        bottomBar = bottomBar
+        snackbarHost = { AsseySnackbarHost(snackbarHost) }
     ) { padding ->
         Column(
             Modifier
@@ -186,9 +177,9 @@ fun SettingsScreen(
                 ProbeCard(probe) { onIntent(SettingsIntent.DismissProbe) }
             }
 
-            // 保存栏跟着修改所在的位置走：根列表只管外观（主题/语言），
-            // 子页改出来的脏标记带回根列表展示，看起来就像「保存按钮遗留在外面」
-            if (state.isDirty && (!state.atRoot || state.appearanceDirty)) {
+            // 外观三档（配色/主题/语言）选完即时生效、不走保存；
+            // 保存栏只服务子页里的草稿，改完退回列表时先把改动存掉再出来
+            if (state.isDirty && !state.atRoot) {
                 SaveBar(state, onIntent)
             }
 
@@ -231,16 +222,16 @@ private fun SettingsRoot(state: SettingsUiState, onIntent: (SettingsIntent) -> U
         GroupLabel(stringResource(R.string.group_parse))
         SettingsGroup {
             SettingsRow(
-                icon = Icons.Outlined.Tune,
+                iconRes = R.drawable.ic_tune,
                 title = stringResource(R.string.row_parser_title),
-                subtitle = state.parserSummary,
+                subtitle = parserSummary(state),
                 onClick = { onIntent(SettingsIntent.OpenSection(SettingsSection.PARSER)) }
             )
             HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
             SettingsRow(
-                icon = Icons.Outlined.Key,
+                iconRes = R.drawable.ic_key,
                 title = stringResource(R.string.row_token_title),
-                subtitle = state.tokenSummary,
+                subtitle = tokenSummary(state),
                 onClick = { onIntent(SettingsIntent.OpenSection(SettingsSection.TOKEN)) }
             )
         }
@@ -248,16 +239,16 @@ private fun SettingsRoot(state: SettingsUiState, onIntent: (SettingsIntent) -> U
         GroupLabel(stringResource(R.string.group_model_service))
         SettingsGroup {
             SettingsRow(
-                icon = Icons.Outlined.Translate,
+                iconRes = R.drawable.ic_translate,
                 title = stringResource(R.string.row_translator_title),
-                subtitle = state.translatorSummary,
+                subtitle = translatorSummary(state),
                 onClick = { onIntent(SettingsIntent.OpenSection(SettingsSection.TRANSLATOR)) }
             )
             HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp))
             SettingsRow(
-                icon = Icons.Outlined.Forum,
+                iconRes = R.drawable.ic_forum,
                 title = stringResource(R.string.row_chat_title),
-                subtitle = state.chatSummary,
+                subtitle = chatSummary(state),
                 onClick = { onIntent(SettingsIntent.OpenSection(SettingsSection.CHAT)) }
             )
         }
@@ -265,23 +256,34 @@ private fun SettingsRoot(state: SettingsUiState, onIntent: (SettingsIntent) -> U
         GroupLabel(stringResource(R.string.group_appearance))
         SettingsGroup {
             Column(Modifier.padding(vertical = 4.dp)) {
-                // optionDescription 是普通 lambda（非组合上下文），文案先在组合期取好
-                val themeDescriptions = mapOf(
-                    ThemeMode.SYSTEM to stringResource(R.string.desc_theme_system),
-                    ThemeMode.LIGHT to stringResource(R.string.desc_theme_light),
-                    ThemeMode.DARK to stringResource(R.string.desc_theme_dark)
+                OptionMenuField(
+                    label = stringResource(R.string.field_palette),
+                    selected = state.form.palette,
+                    options = AppPalette.entries,
+                    optionLabel = { stringResource(it.labelRes) },
+                    optionDescription = {
+                        when (it) {
+                            AppPalette.VIOLET -> stringResource(R.string.desc_palette_violet)
+                            AppPalette.GREEN -> stringResource(R.string.desc_palette_green)
+                            AppPalette.BLUE -> stringResource(R.string.desc_palette_blue)
+                        }
+                    },
+                    onSelect = { onIntent(SettingsIntent.PaletteChanged(it)) },
+                    flat = true
                 )
-                val languageDescriptions = mapOf(
-                    AppLanguage.SYSTEM to stringResource(R.string.desc_language_system),
-                    AppLanguage.CHINESE to stringResource(R.string.desc_language_chinese),
-                    AppLanguage.ENGLISH to stringResource(R.string.desc_language_english)
-                )
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 OptionMenuField(
                     label = stringResource(R.string.field_theme),
                     selected = state.form.themeMode,
                     options = ThemeMode.entries,
-                    optionLabel = { it.label },
-                    optionDescription = { themeDescriptions[it].orEmpty() },
+                    optionLabel = { stringResource(it.labelRes) },
+                    optionDescription = {
+                        when (it) {
+                            ThemeMode.SYSTEM -> stringResource(R.string.desc_theme_system)
+                            ThemeMode.LIGHT -> stringResource(R.string.desc_theme_light)
+                            ThemeMode.DARK -> stringResource(R.string.desc_theme_dark)
+                        }
+                    },
                     onSelect = { onIntent(SettingsIntent.ThemeModeChanged(it)) },
                     flat = true
                 )
@@ -290,8 +292,14 @@ private fun SettingsRoot(state: SettingsUiState, onIntent: (SettingsIntent) -> U
                     label = stringResource(R.string.field_ui_language),
                     selected = state.form.appLanguage,
                     options = AppLanguage.entries,
-                    optionLabel = { it.label },
-                    optionDescription = { languageDescriptions[it].orEmpty() },
+                    optionLabel = { stringResource(it.labelRes) },
+                    optionDescription = {
+                        when (it) {
+                            AppLanguage.SYSTEM -> stringResource(R.string.desc_language_system)
+                            AppLanguage.CHINESE -> stringResource(R.string.desc_language_chinese)
+                            AppLanguage.ENGLISH -> stringResource(R.string.desc_language_english)
+                        }
+                    },
                     onSelect = { onIntent(SettingsIntent.AppLanguageChanged(it)) },
                     flat = true
                 )
@@ -299,12 +307,22 @@ private fun SettingsRoot(state: SettingsUiState, onIntent: (SettingsIntent) -> U
         }
 
         Text(
-            state.readiness,
+            readinessSummary(state),
             fontSize = 11.sp,
             lineHeight = 17.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp, start = 16.dp, end = 8.dp)
         )
+
+        GroupLabel(stringResource(R.string.group_data))
+        SettingsGroup {
+            SettingsRow(
+                iconRes = R.drawable.ic_download,
+                title = stringResource(R.string.row_export_config_title),
+                subtitle = stringResource(R.string.row_export_config_subtitle),
+                onClick = { onIntent(SettingsIntent.ExportConfig) }
+            )
+        }
     }
 }
 
@@ -335,7 +353,7 @@ private fun GroupLabel(text: String) {
 
 @Composable
 private fun SettingsRow(
-    icon: ImageVector,
+    @DrawableRes iconRes: Int,
     title: String,
     subtitle: String,
     onClick: () -> Unit
@@ -353,7 +371,7 @@ private fun SettingsRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    icon,
+                    painterResource(iconRes),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
@@ -362,7 +380,7 @@ private fun SettingsRow(
         },
         trailingContent = {
             Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                painterResource(R.drawable.ic_arrow_right_s),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -386,20 +404,20 @@ private fun SettingsRow(
 private fun ParserSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Unit) {
     SectionHint(stringResource(R.string.parser_hint))
 
-    // optionDescription 是普通 lambda（非组合上下文），字符串先在组合期取好
-    val parserDescriptions = mapOf(
-        ParserKind.AUTO to stringResource(R.string.desc_parser_auto),
-        ParserKind.PRECISION to stringResource(R.string.desc_parser_precision),
-        ParserKind.LITE to stringResource(R.string.desc_parser_lite)
-    )
     SettingsGroup {
         Column(Modifier.padding(vertical = 4.dp)) {
             OptionMenuField(
                 label = stringResource(R.string.field_parser_backend),
                 selected = state.form.parserKind,
                 options = ParserKind.entries,
-                optionLabel = { it.label },
-                optionDescription = { parserDescriptions[it].orEmpty() },
+                optionLabel = { stringResource(it.labelRes) },
+                optionDescription = {
+                    when (it) {
+                        ParserKind.AUTO -> stringResource(R.string.desc_parser_auto)
+                        ParserKind.PRECISION -> stringResource(R.string.desc_parser_precision)
+                        ParserKind.LITE -> stringResource(R.string.desc_parser_lite)
+                    }
+                },
                 onSelect = { onIntent(SettingsIntent.ParserKindChanged(it)) },
                 flat = true
             )
@@ -408,8 +426,8 @@ private fun ParserSection(state: SettingsUiState, onIntent: (SettingsIntent) -> 
                 label = stringResource(R.string.field_download_mode),
                 selected = state.form.downloadMode,
                 options = DownloadMode.entries,
-                optionLabel = { it.label },
-                optionDescription = { it.description },
+                optionLabel = { stringResource(it.labelRes) },
+                optionDescription = { stringResource(it.descRes) },
                 onSelect = { onIntent(SettingsIntent.DownloadModeChanged(it)) },
                 flat = true
             )
@@ -503,7 +521,7 @@ private fun TokenSection(state: SettingsUiState, onIntent: (SettingsIntent) -> U
             TokenField(
                 value = state.form.mineruToken,
                 visible = state.secrets.mineruToken,
-                hint = state.tokenHint,
+                hint = tokenHint(state),
                 testing = state.probe.isRunningFor(ProbeTarget.TOKEN),
                 enabled = !state.saving,
                 canTest = state.canTestToken,
@@ -529,7 +547,7 @@ private fun TranslatorSection(state: SettingsUiState, onIntent: (SettingsIntent)
     ProfileCard(
         profiles = state.translatorProfiles,
         appliedName = state.translatorProfileName,
-        defaultName = state.translatorProvider.label,
+        defaultName = stringResource(state.translatorProvider.labelRes),
         onApply = { onIntent(SettingsIntent.ApplyProfile(ProfileKind.TRANSLATOR, it)) },
         onSave = { onIntent(SettingsIntent.SaveProfile(ProfileKind.TRANSLATOR, it)) },
         onDelete = {
@@ -548,8 +566,8 @@ private fun TranslatorSection(state: SettingsUiState, onIntent: (SettingsIntent)
                 label = stringResource(R.string.field_provider),
                 selected = state.translatorProvider,
                 options = ModelProvider.translatorChoices,
-                optionLabel = { it.label },
-                optionDescription = { it.note },
+                optionLabel = { stringResource(it.labelRes) },
+                optionDescription = { stringResource(it.noteRes) },
                 onSelect = { onIntent(SettingsIntent.TranslatorProviderChanged(it)) },
                 enabled = !state.saving,
                 supporting = stringResource(R.string.provider_switch_note),
@@ -618,7 +636,7 @@ private fun ChatSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Un
     ProfileCard(
         profiles = state.chatProfiles,
         appliedName = state.chatProfileName,
-        defaultName = state.chatProvider.label,
+        defaultName = stringResource(state.chatProvider.labelRes),
         onApply = { onIntent(SettingsIntent.ApplyProfile(ProfileKind.CHAT, it)) },
         onSave = { onIntent(SettingsIntent.SaveProfile(ProfileKind.CHAT, it)) },
         onDelete = {
@@ -637,8 +655,8 @@ private fun ChatSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Un
                 label = stringResource(R.string.field_provider),
                 selected = state.chatProvider,
                 options = ModelProvider.chatChoices,
-                optionLabel = { it.label },
-                optionDescription = { it.note },
+                optionLabel = { stringResource(it.labelRes) },
+                optionDescription = { stringResource(it.noteRes) },
                 onSelect = { onIntent(SettingsIntent.ChatProviderChanged(it)) },
                 enabled = !state.saving,
                 supporting = when {
@@ -648,7 +666,7 @@ private fun ChatSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Un
 
                     else -> stringResource(
                         R.string.chat_provider_note_follow,
-                        state.translatorProvider.label
+                        stringResource(state.translatorProvider.labelRes)
                     )
                 },
                 flat = true
@@ -675,18 +693,21 @@ private fun ChatSection(state: SettingsUiState, onIntent: (SettingsIntent) -> Un
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
             )
-            val protocolDescriptions = mapOf(
-                ChatProtocol.AUTO to stringResource(R.string.desc_protocol_auto),
-                ChatProtocol.CHAT_COMPLETIONS to stringResource(R.string.desc_protocol_chat_completions),
-                ChatProtocol.RESPONSES to stringResource(R.string.desc_protocol_responses),
-                ChatProtocol.ANTHROPIC to stringResource(R.string.desc_protocol_anthropic)
-            )
             OptionMenuField(
                 label = stringResource(R.string.field_protocol),
                 selected = state.form.chatProtocol,
                 options = ChatProtocol.entries,
-                optionLabel = { it.label },
-                optionDescription = { protocolDescriptions[it].orEmpty() },
+                optionLabel = { stringResource(it.labelRes) },
+                optionDescription = {
+                    when (it) {
+                        ChatProtocol.AUTO -> stringResource(R.string.desc_protocol_auto)
+                        ChatProtocol.CHAT_COMPLETIONS ->
+                            stringResource(R.string.desc_protocol_chat_completions)
+
+                        ChatProtocol.RESPONSES -> stringResource(R.string.desc_protocol_responses)
+                        ChatProtocol.ANTHROPIC -> stringResource(R.string.desc_protocol_anthropic)
+                    }
+                },
                 onSelect = { onIntent(SettingsIntent.ChatProtocolChanged(it)) },
                 enabled = !state.saving,
                 flat = true
@@ -925,6 +946,95 @@ private fun ProfileCard(
 
 // ---------------- 通用块 ----------------
 
+// ---------------- 根列表摘要与 Token 提示 ----------------
+// 文案依赖资源，必须在组合期解析；UiState 只留判断逻辑，字符串统一在这里拼。
+
+@Composable
+private fun parserSummary(state: SettingsUiState): String =
+    stringResource(state.form.parserKind.labelRes) + " · " +
+        state.form.defaultModel.label + " · " +
+        stringResource(state.form.downloadMode.labelRes)
+
+@Composable
+private fun tokenSummary(state: SettingsUiState): String = when {
+    state.form.mineruToken.isBlank() -> stringResource(R.string.root_token_none)
+    state.form.mineruToken != state.saved.mineruToken -> stringResource(R.string.root_token_dirty)
+    else -> stringResource(R.string.root_token_saved, maskSecret(state.saved.mineruToken))
+}
+
+@Composable
+private fun translatorSummary(state: SettingsUiState): String =
+    if (state.form.translatorReady) {
+        stringResource(state.translatorProvider.labelRes) + " · " + state.form.translatorModel
+    } else {
+        stringResource(R.string.root_translator_incomplete)
+    }
+
+@Composable
+private fun chatSummary(state: SettingsUiState): String = when {
+    state.form.chatModel.isBlank() && state.chatFollowsTranslator ->
+        stringResource(R.string.root_chat_follow)
+
+    state.form.chatModel.isBlank() -> stringResource(R.string.root_chat_no_model)
+    else -> stringResource(state.chatProvider.labelRes) + " · " + state.form.chatModel
+}
+
+/** 根列表底部的一句话结论：现在能不能用精准解析。 */
+@Composable
+private fun readinessSummary(state: SettingsUiState): String = when {
+    state.form.mineruToken.isNotBlank() || state.saved.mineruToken.isNotBlank() ->
+        stringResource(R.string.readiness_ok)
+
+    state.form.parserKind == ParserKind.LITE -> stringResource(R.string.readiness_lite)
+    else -> stringResource(R.string.readiness_none)
+}
+
+/**
+ * Token 输入框唯一的一行提示。
+ * 优先级：最近一次检测的结论 > 本地能看出的明显错误 > 状态说明。
+ */
+@Composable
+private fun tokenHint(state: SettingsUiState): FieldHint {
+    val tokenProbe = state.probe.takeIf { it.target == ProbeTarget.TOKEN }
+    return when (tokenProbe) {
+        is SettingsProbe.Running ->
+            FieldHint(FieldTone.NEUTRAL, stringResource(R.string.token_hint_running))
+
+        is SettingsProbe.Success -> FieldHint(FieldTone.POSITIVE, tokenProbe.message)
+
+        is SettingsProbe.Failure -> FieldHint(FieldTone.NEGATIVE, tokenProbe.message)
+
+        else -> {
+            val issue = obviousTokenIssue(state.form.mineruToken)
+            if (issue != null) {
+                FieldHint(FieldTone.NEGATIVE, tokenIssueText(issue))
+            } else {
+                FieldHint(
+                    FieldTone.NEUTRAL,
+                    when {
+                        state.form.mineruToken.isBlank() -> stringResource(R.string.token_hint_blank)
+                        state.form.mineruToken != state.saved.mineruToken ->
+                            stringResource(R.string.token_hint_unsaved)
+
+                        state.saved.mineruToken.isBlank() -> stringResource(R.string.saved_token_none)
+                        else ->
+                            stringResource(R.string.saved_token_fmt, maskSecret(state.saved.mineruToken))
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun tokenIssueText(issue: TokenIssue): String = when (issue) {
+    TokenIssue.BearerPrefix -> stringResource(R.string.token_issue_bearer)
+    TokenIssue.LooksLikeUrl -> stringResource(R.string.token_issue_url)
+    TokenIssue.NonAscii -> stringResource(R.string.token_issue_nonascii)
+    TokenIssue.HasWhitespace -> stringResource(R.string.token_issue_whitespace)
+    is TokenIssue.TooShort -> stringResource(R.string.token_issue_short, issue.length)
+}
+
 @Composable
 private fun ProbeCard(probe: SettingsProbe, onDismiss: () -> Unit) {
     when (probe) {
@@ -937,12 +1047,18 @@ private fun ProbeCard(probe: SettingsProbe, onDismiss: () -> Unit) {
             ) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.probe_running, probe.target.label), fontSize = 12.sp)
+                Text(
+                    stringResource(R.string.probe_running, stringResource(probe.target.labelRes)),
+                    fontSize = 12.sp
+                )
             }
         }
 
         is SettingsProbe.Success -> ResultCard(
-            title = stringResource(R.string.probe_success_title, probe.target.label),
+            title = stringResource(
+                R.string.probe_success_title,
+                stringResource(probe.target.labelRes)
+            ),
             message = probe.message,
             container = MaterialTheme.colorScheme.primaryContainer,
             content = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -950,7 +1066,10 @@ private fun ProbeCard(probe: SettingsProbe, onDismiss: () -> Unit) {
         )
 
         is SettingsProbe.Failure -> ResultCard(
-            title = stringResource(R.string.probe_failure_title, probe.target.label),
+            title = stringResource(
+                R.string.probe_failure_title,
+                stringResource(probe.target.labelRes)
+            ),
             message = probe.message,
             container = MaterialTheme.colorScheme.errorContainer,
             content = MaterialTheme.colorScheme.onErrorContainer,
@@ -1073,7 +1192,7 @@ private fun SecretField(
 private fun SecretToggle(visible: Boolean, onToggle: () -> Unit) {
     IconButton(onClick = onToggle) {
         Icon(
-            if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+            painterResource(if (visible) R.drawable.ic_eye_off else R.drawable.ic_eye),
             contentDescription = if (visible) stringResource(R.string.cd_hide) else stringResource(R.string.cd_show)
         )
     }

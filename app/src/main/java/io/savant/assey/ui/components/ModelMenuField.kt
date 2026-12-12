@@ -1,8 +1,6 @@
 package io.savant.assey.ui.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -21,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import io.savant.assey.R
@@ -34,7 +33,6 @@ import io.savant.assey.R
  *
  * 排版不用 `OutlinedTextField`：浮动标签会让每个字段占两行，一屏七八个字段就散了。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelMenuField(
     label: String,
@@ -106,7 +104,7 @@ fun ModelMenuField(
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.action_custom), fontSize = 14.sp) },
                     leadingIcon = {
-                        Icon(Icons.Filled.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(painterResource(R.drawable.ic_edit), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     },
                     onClick = {
                         expanded = false

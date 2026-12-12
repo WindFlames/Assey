@@ -1,5 +1,6 @@
 package io.savant.assey.ui.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,7 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,7 +30,7 @@ import androidx.compose.ui.unit.sp
 @Immutable
 data class PillSwitchOption(
     val label: String,
-    val icon: ImageVector? = null
+    @DrawableRes val iconRes: Int? = null
 )
 
 /**
@@ -82,10 +83,10 @@ fun PillSwitch(
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                option.icon?.let { icon ->
+                option.iconRes?.let { iconRes ->
                     // 文字已经说清是哪一段，图标只做视觉提示，不进无障碍朗读
                     Icon(
-                        imageVector = icon,
+                        painter = painterResource(iconRes),
                         contentDescription = null,
                         tint = content,
                         modifier = Modifier.size(15.dp)

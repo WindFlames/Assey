@@ -5,10 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FactCheck
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ContainedLoadingIndicator
@@ -21,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -71,8 +68,8 @@ internal fun TokenField(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onToggleVisibility, enabled = enabled) {
                     Icon(
-                        imageVector = if (visible) Icons.Default.VisibilityOff
-                        else Icons.Default.Visibility,
+                        painter = if (visible) painterResource(R.drawable.ic_eye_off)
+                        else painterResource(R.drawable.ic_eye),
                         contentDescription = if (visible) stringResource(R.string.cd_hide_token) else stringResource(R.string.cd_show_token)
                     )
                 }
@@ -85,7 +82,7 @@ internal fun TokenField(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Default.FactCheck,
+                            painter = painterResource(R.drawable.ic_check_list),
                             contentDescription = stringResource(R.string.cd_test_token),
                             tint = toneColor
                         )

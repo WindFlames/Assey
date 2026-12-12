@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
@@ -36,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +55,9 @@ import io.savant.assey.R
  *
  * 菜单开合属于瞬时视图状态（和滚动位置同类），留在组合函数里；
  * 选中的值仍然只通过 [onSelect] 往外发，由调用方的 UiState 持有。
+ *
+ * optionLabel / optionDescription 是 @Composable lambda：调用方可以直接在里面
+ * `stringResource(...)`，枚举标签跟随界面语言切换，不必先在组合期拼映射表。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,8 +65,8 @@ fun <T> OptionMenuField(
     label: String,
     selected: T,
     options: List<T>,
-    optionLabel: (T) -> String,
-    optionDescription: (T) -> String,
+    optionLabel: @Composable (T) -> String,
+    optionDescription: @Composable (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -119,7 +120,7 @@ fun <T> OptionMenuField(
                                     if (description.isNotBlank()) {
                                         // 说明藏进长按里，得留个「可按」的暗示，否则等于没写
                                         Icon(
-                                            imageVector = Icons.Outlined.Info,
+                                            painter = painterResource(R.drawable.ic_info),
                                             contentDescription = stringResource(R.string.cd_long_press_hint),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                                 .copy(alpha = 0.6f),
@@ -226,7 +227,7 @@ internal fun MenuFieldRow(
             if (flat) {
                 // 卡片内的列表行用箭头表达「可点进去」，比下拉的 caret 更贴近设置页语义
                 Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    painterResource(R.drawable.ic_arrow_right_s),
                     contentDescription = null,
                     tint = colors.onSurfaceVariant
                 )

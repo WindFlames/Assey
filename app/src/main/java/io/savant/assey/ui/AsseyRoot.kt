@@ -1,11 +1,19 @@
 package io.savant.assey.ui
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -13,11 +21,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import io.savant.assey.BuildConfig
+import io.savant.assey.R
 import io.savant.assey.ui.chat.ChatRoute
 import io.savant.assey.ui.components.AppUpdateDialog
-import io.savant.assey.ui.components.AsseyBottomBar
 import io.savant.assey.ui.components.BottomTab
-import io.savant.assey.ui.home.HomeIntent
 import io.savant.assey.ui.home.HomeRoute
 import io.savant.assey.ui.settings.SettingsRoute
 import io.savant.assey.ui.tasks.TaskRoute
@@ -46,12 +53,21 @@ fun AsseyRoot(app: AppViewModel) {
     val toast by app.toast.collectAsState()
     val update by app.update.collectAsState()
     val snackbarHost = remember { SnackbarHostState() }
+    val navSuiteState = rememberNavigationSuiteScaffoldState()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentTab = when (backStackEntry?.destination?.route) {
         Routes.CHAT -> BottomTab.Chat
         Routes.SETTINGS -> BottomTab.Settings
         else -> BottomTab.Home
+    }
+    // 任务详情是二级页：导航套件整个收起，内容独占全屏
+    val onPrimaryRoute = backStackEntry?.destination?.route != Routes.TASK
+    // 键盘弹出时导航也让位：输入栏和导航栏一起悬在键盘上会挤成一团
+    val imeVisible = WindowInsets.isImeVisible
+
+    LaunchedEffect(onPrimaryRoute, imeVisible) {
+        if (onPrimaryRoute && !imeVisible) navSuiteState.show() else navSuiteState.hide()
     }
 
     LaunchedEffect(toast) {
@@ -98,53 +114,58 @@ fun AsseyRoot(app: AppViewModel) {
         }
     }
 
-    // 底栏同一份定义下发到三个一级页；导入只在首页给，其余页留空位保持图标位置稳定
-    val bottomBar: @Composable () -> Unit = {
-        AsseyBottomBar(
-            current = currentTab,
-            onSelect = { tab ->
-                when (tab) {
-                    BottomTab.Home -> app.goHome()
-                    BottomTab.Chat -> app.openChat()
-                    BottomTab.Settings -> app.openSettings()
-                }
-            },
-            onImport = if (currentTab == BottomTab.Home) {
-                { app.onHomeIntent(HomeIntent.OpenSheet) }
-            } else {
-                null
+    /**
+     * 自适应导航套件：窄屏渲染底栏，中/宽屏自动换成侧栏，窗口形态变化时动态切换。
+     * 图标沿用 drawable 里的 Remix 线稿，选中态由组件默认样式表达。
+     */
+    NavigationSuiteScaffold(
+        state = navSuiteState,
+        navigationSuiteItems = {
+            BottomTab.entries.forEach { tab ->
+                item(
+                    selected = tab == currentTab,
+                    onClick = {
+                        when (tab) {
+                            BottomTab.Home -> app.goHome()
+                            BottomTab.Chat -> app.openChat()
+                            BottomTab.Settings -> app.openSettings()
+                        }
+                    },
+                    icon = {
+                        Icon(painterResource(tab.iconRes), contentDescription = null)
+                    },
+                    label = { Text(stringResource(tab.labelRes)) }
+                )
             }
-        )
-    }
-
-    NavHost(navController = navController, startDestination = Routes.HOME) {
-        composable(Routes.HOME) {
-            HomeRoute(app = app, snackbarHost = snackbarHost, bottomBar = bottomBar)
         }
+    ) {
+        NavHost(navController = navController, startDestination = Routes.HOME) {
+            composable(Routes.HOME) {
+                HomeRoute(app = app, snackbarHost = snackbarHost)
+            }
 
-        composable(
-            route = Routes.TASK,
-            arguments = listOf(navArgument(Routes.TASK_ARG) { type = NavType.StringType })
-        ) { entry ->
-            val taskId = entry.arguments?.getString(Routes.TASK_ARG).orEmpty()
-            TaskRoute(taskId = taskId, app = app, snackbarHost = snackbarHost)
-        }
+            composable(
+                route = Routes.TASK,
+                arguments = listOf(navArgument(Routes.TASK_ARG) { type = NavType.StringType })
+            ) { entry ->
+                val taskId = entry.arguments?.getString(Routes.TASK_ARG).orEmpty()
+                TaskRoute(taskId = taskId, app = app, snackbarHost = snackbarHost)
+            }
 
-        composable(Routes.SETTINGS) {
-            SettingsRoute(
-                snackbarHost = snackbarHost,
-                onBack = { app.back() },
-                bottomBar = bottomBar
-            )
-        }
+            composable(Routes.SETTINGS) {
+                SettingsRoute(
+                    snackbarHost = snackbarHost,
+                    onBack = { app.back() }
+                )
+            }
 
-        composable(Routes.CHAT) {
-            // 对话页的 ViewModel 绑在这个目的地上，退出即销毁、顺带把未落盘的增量刷掉
-            ChatRoute(
-                snackbarHost = snackbarHost,
-                modelName = settings.chatModel,
-                bottomBar = bottomBar
-            )
+            composable(Routes.CHAT) {
+                // 对话页的 ViewModel 绑在这个目的地上，退出即销毁、顺带把未落盘的增量刷掉
+                ChatRoute(
+                    snackbarHost = snackbarHost,
+                    modelName = settings.chatModel
+                )
+            }
         }
     }
 
